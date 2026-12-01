@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.28 — 2026-11-30
 
 **Choose the microphone.** Griasa used to record from whatever macOS had as
 its default input and never said which one that was, so a call app's virtual
@@ -10,6 +10,14 @@ the recording button and lets you pick another one; System default stays an
 option. A chosen microphone that is unplugged falls back to the default, and
 the panel says so. While recording, it shows whether the microphone is picking
 up sound, and after fifteen seconds of nothing it suggests picking another one.
+
+**Your side of the meeting on the built-in microphone.** The MacBook's
+built-in microphone sometimes delivers its sound as three separate channels,
+and preparing such a recording for Whisper turned all of them into silence,
+so the meeting came out with only the other side. Griasa now keeps the first
+channel, which carries your voice. Meetings already recorded that way can be
+transcribed again with `Griasa --transcribe <folder>`. Thanks to
+[Zakhar Petukhov](https://github.com/zakhar-petukhov) for finding and fixing it.
 
 ## 1.0.27 — 2026-11-06
 

@@ -13,6 +13,7 @@ struct ImportNotesView: View {
     @State private var when = Date()
     @State private var status = ""
     @State private var dropTargeted = false
+    @State private var showGranola = false
 
     private var cleaned: String { ImportedNotes.clean(notes) }
 
@@ -76,6 +77,7 @@ struct ImportNotesView: View {
 
             HStack {
                 Button("Open File…", action: openFile)
+                Button("Import from Granola…") { showGranola = true }
                 Spacer()
                 if !status.isEmpty {
                     Text(status).font(.caption).foregroundStyle(.secondary)
@@ -86,6 +88,7 @@ struct ImportNotesView: View {
             }
         }
         .padding(16)
+        .sheet(isPresented: $showGranola) { GranolaImportView() }
     }
 
     private func openFile() {
@@ -129,11 +132,18 @@ struct ImportNotesView: View {
 /// same steps a finished recording goes through.
 @MainActor
 enum MeetingImport {
-    static func file(body: String, title: String, date: Date, participants names: [String]) {
+    /// `extractPromises`, `projectID` and `deferSave` exist for bulk imports: a
+    /// hundred meetings must not start a hundred simultaneous AI requests or
+    /// rewrite the history file a hundred times. A single import leaves all
+    /// three at their defaults.
+    static func file(body: String, title: String, date: Date, participants names: [String],
+                     extractPromises: Bool = true, projectID: UUID? = nil, deferSave: Bool = false) {
         let newestOther = HistoryStore.shared.entries.filter { $0.kind == .meeting }.map(\.date).max()
         guard let id = HistoryStore.shared.add(kind: .meeting, title: title, text: body,
+                                               projectID: projectID,
                                                participants: names.isEmpty ? nil : names,
-                                               date: date) else { return }
+                                               date: date, deferSave: deferSave) else { return }
+        guard extractPromises else { return }
         let myName = ParticipantRoster.shared.myName
         Task {
             _ = try? await CommitmentExtractor.extract(

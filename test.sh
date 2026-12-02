@@ -30,6 +30,8 @@ swiftc -O \
   Sources/Griasa/RecordingNotice.swift \
   Sources/Griasa/RecordingHousekeeping.swift \
   Sources/Griasa/ImportedNotes.swift \
+  Sources/Griasa/GranolaImport.swift \
+  Sources/Griasa/GranolaClient.swift \
   Sources/Griasa/FirstRunPlacement.swift \
   Sources/Griasa/LocalModelCatalog.swift \
   Sources/Griasa/LocalRouting.swift \
@@ -101,6 +103,8 @@ swiftc -O \
   Tests/NoticeChecks.swift \
   Tests/RecordingRulesChecks.swift \
   Tests/ImportChecks.swift \
+  Tests/GranolaChecks.swift \
+  Tests/GranolaClientChecks.swift \
   Tests/FirstRunChecks.swift \
   Tests/LocalModelChecks.swift \
   Tests/RoutingChecks.swift \

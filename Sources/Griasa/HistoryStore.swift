@@ -70,7 +70,13 @@ final class HistoryStore: ObservableObject {
     /// the per-entry spinner in the History detail pane.
     @Published private(set) var working: Set<UUID> = []
 
-    private let maxEntries = 500
+    /// What history keeps. Importers read it to know how many entries fit
+    /// without pushing the user's own oldest ones out. It was 500, which a
+    /// few months of dictation alone could fill, leaving an import no room.
+    /// The whole history is one file rewritten on every save, so the number
+    /// is bounded by what that costs: at the size a recorded meeting takes
+    /// here, this is tens of megabytes, and bulk paths save once.
+    static let maxEntries = 2000
     private let fileURL: URL = StoreRoot.file("history.json")
 
     init() { load() }
@@ -81,7 +87,8 @@ final class HistoryStore: ObservableObject {
     /// saved) so callers can reference the entry later.
     @discardableResult
     func add(kind: HistoryEntry.Kind, title: String, text: String, filePath: String? = nil,
-             projectID: UUID? = nil, participants: [String]? = nil, date: Date = Date()) -> UUID? {
+             projectID: UUID? = nil, participants: [String]? = nil, date: Date = Date(),
+             deferSave: Bool = false) -> UUID? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
         var entry = HistoryEntry(kind: kind, title: title, text: trimmed, filePath: filePath,
@@ -91,10 +98,10 @@ final class HistoryStore: ObservableObject {
         // on top as before; notes imported from an older meeting go where that
         // meeting belongs.
         entries.insert(entry, at: ImportedNotes.insertionIndex(of: date, in: entries.map(\.date)))
-        if entries.count > maxEntries { entries.removeLast(entries.count - maxEntries) }
-        save()
+        if entries.count > Self.maxEntries { entries.removeLast(entries.count - Self.maxEntries) }
+        if !deferSave { save() }
         if let projectID {
-            assign(entryID: entry.id, to: projectID)
+            assign(entryID: entry.id, to: projectID, save: !deferSave)
         } else {
             classifyAndFile(entry)
         }
@@ -116,11 +123,11 @@ final class HistoryStore: ObservableObject {
     }
 
     /// Sets an entry's project and moves its Markdown mirror file.
-    func assign(entryID: UUID, to projectID: UUID) {
+    func assign(entryID: UUID, to projectID: UUID, save persist: Bool = true) {
         guard let index = entries.firstIndex(where: { $0.id == entryID }) else { return }
         let oldProjectID = entries[index].projectID
         entries[index].projectID = projectID
-        save()
+        if persist { save() }
         let entry = entries[index]
         let oldName = ProjectStore.shared.displayName(for: oldProjectID)
         let newName = ProjectStore.shared.displayName(for: projectID)
@@ -342,6 +349,9 @@ final class HistoryStore: ObservableObject {
               let decoded = try? JSONDecoder().decode([HistoryEntry].self, from: data) else { return }
         entries = decoded
     }
+
+    /// Writes history once, after a run of `add(deferSave: true)`.
+    func commit() { save() }
 
     private func save() {
         do {

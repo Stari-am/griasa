@@ -467,6 +467,20 @@ Design notes:
 - Whisper detects one language per speech region; heavy mid-sentence code-switching may come out in the dominant language (the AI cleanup pass fixes the tech terms).
 - Apple-fallback language detection runs one recognizer per configured language in parallel — keep the language list short (2–3).
 
+## Check what leaves your Mac
+
+A new install transcribes speech with Whisper on the Mac and writes the notes with a local model. Rather than take that on trust, watch it:
+
+```bash
+Support/privacy-check.sh 120
+```
+
+Start a meeting recording (or dictate) while it runs. It samples the network sockets of Griasa and the speech and language servers it starts, five times a second, and lists every connection that does not stay on this Mac. It exits 0 if nothing did, 1 if something did.
+
+Connections you should expect, and only when you used the feature: model downloads from Hugging Face, the update check on GitHub, a cloud AI provider if you chose one in Settings, and Granola if you ran *Import from Granola*.
+
+What a clean result means: it sees a connection that is open at the moment of sampling, so one that opens and closes within a fifth of a second can be missed. It is evidence, not proof. For proof, run a packet-level monitor at the same time (Little Snitch, or `sudo tcpdump -i any host not 127.0.0.1`). A result with entries in it is conclusive. Source: [Support/privacy-check.sh](Support/privacy-check.sh).
+
 ## License
 
 [GPL-3.0](LICENSE). Build it, change it, share it — derivatives stay open under the same license. If Griasa saves you time, the ♥ button in the menu is appreciated.

@@ -230,6 +230,11 @@
      because it is the only ornament on the page that is also an explanation. */
   .signature { font-size: 2.1rem; line-height: 1; color: var(--ink); letter-spacing: -0.01em; }
   .signature span { color: var(--ink-soft); font-size: 0.86rem; letter-spacing: 0; display: block; margin-top: 0.5rem; }
+  .gallery { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-top: 24px; }
+  .gallery a { display: block; border-radius: 14px; overflow: hidden; box-shadow: var(--shadow); line-height: 0; }
+  .gallery img { width: 100%; height: auto; display: block; }
+  .gallery-note { color: var(--ink-soft); }
+  @media (max-width: 720px) { .gallery { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
@@ -328,6 +333,19 @@
            alt="The Commitments tab. A Looks done card proposes closing two promises, each quoting the sentence from a later meeting that says it was finished, with Close it and Still open buttons. Below it a Still real? card asks about three undated promises made over a month ago, then the list of My promises.">
       <figcaption><b>Looks done</b> carries its evidence and two buttons. <b>Still real?</b> asks about what has had no date for over a month, because nothing was ever going to surface it on its own.</figcaption>
     </figure>
+  </div>
+</section>
+
+<section class="plain" id="screens">
+  <div class="wrap">
+    <h2>Four screens, as they look</h2>
+    <p class="gallery-note">Screenshots of the real app pointed at an invented team. Click one for the full-size image.</p>
+    <div class="gallery">
+    <a href="store/griasa-1-brief.png"><img src="store/griasa-1-brief.png" width="2560" height="1600" loading="lazy" alt="Know what you owe before the call. The pre-meeting brief in Griasa: who is on the call, what was discussed last time, and the open promises."></a>
+    <a href="store/griasa-2-promises.png"><img src="store/griasa-2-promises.png" width="2560" height="1600" loading="lazy" alt="A promise closes only with proof. The Commitments tab, where a later meeting proposes closing a promise and quotes the sentence that says it was finished."></a>
+    <a href="store/griasa-3-people.png"><img src="store/griasa-3-people.png" width="2560" height="1600" loading="lazy" alt="A page for every person you meet with: notes, addresses, what they promised and every meeting held with them."></a>
+    <a href="store/griasa-4-meeting.png"><img src="store/griasa-4-meeting.png" width="2560" height="1600" loading="lazy" alt="Every meeting, written up for you: summary, key points and action items for one recorded meeting."></a>
+    </div>
   </div>
 </section>
 

@@ -18,6 +18,7 @@ A menu-bar app, not a service.
 ![License](https://img.shields.io/badge/license-GPL--3.0-2f4374)
 ![Platform](https://img.shields.io/badge/macOS-14%2B-555)
 ![Dependencies](https://img.shields.io/badge/dependencies-none-2f4374)
+[![Listed on OpenMacApps](https://openmacapps.com/badge.svg)](https://openmacapps.com/apps/griasa/)
 
 </div>
 

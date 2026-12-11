@@ -30,7 +30,7 @@ enum MCPBundle {
                 + "promises, colleagues, meeting summaries and the next meeting's brief; transcripts are "
                 + "returned only when asked for. Read-only, and everything stays on this Mac until Claude "
                 + "reads it. Griasa must be running with \"AI assistants (MCP)\" switched on in "
-                + "Settings \u{2192} System.",
+                + "Settings \u{2192} AI & Actions.",
             "author": ["name": "Stari", "url": "https://github.com/Stari-am/griasa"],
             "homepage": "https://github.com/Stari-am/griasa",
             // Directories and the MCP Registry reject a local server without one.

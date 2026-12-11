@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+**AI settings in one tab.** AI assistants (MCP), Let assistants add to Griasa
+and Search by meaning moved from System to AI & Actions, next to the AI
+provider and the local model. System keeps permissions, updates and support.
+
 ## 1.0.28 — 2026-11-30
 
 **Choose the microphone.** Griasa used to record from whatever macOS had as

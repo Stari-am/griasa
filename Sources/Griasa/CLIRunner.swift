@@ -59,11 +59,22 @@ enum CLIRunner {
         // context Claude Code prepends by default — measurably faster and
         // stops that context from steering the answer.
         // The user message rides stdin — transcripts can exceed ARG_MAX.
-        var args = ["-p", "--output-format", "text", "--max-turns", "1",
+        // --tools "" only removes the built-in tools. The user's MCP servers,
+        // plugins and skills still load into every call (measured: ~253k
+        // tokens of setup for a one-word reply, vs ~900 without). So also:
+        // --strict-mcp-config + an empty config = no MCP servers,
+        // --disable-slash-commands = no skills, --setting-sources "" = no
+        // user plugins or hooks (login is unaffected), and
+        // --no-session-persistence = no transcript file per call.
+        let base = ["-p", "--output-format", "text", "--max-turns", "1",
                     "--tools", "", "--exclude-dynamic-system-prompt-sections",
                     "--system-prompt", system]
-        if !model.isEmpty { args += ["--model", model] }
-        let result = try await run(binary: binary, args: args, stdin: user, timeout: timeout)
+        let lean = ["--strict-mcp-config", "--mcp-config", "{\"mcpServers\":{}}",
+                    "--disable-slash-commands", "--setting-sources", "",
+                    "--no-session-persistence"]
+        let modelArgs = model.isEmpty ? [] : ["--model", model]
+        let result = try await runLeanFirst(binary: binary, lean: base + lean + modelArgs,
+                                            plain: base + modelArgs, stdin: user, timeout: timeout)
         let text = result.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
         if result.exitCode != 0 || text.isEmpty {
             throw classify(provider: "Claude Code",
@@ -83,11 +94,21 @@ enum CLIRunner {
         let lastMessage = FileManager.default.temporaryDirectory
             .appendingPathComponent("griasa-codex-\(UUID().uuidString).txt")
         defer { try? FileManager.default.removeItem(at: lastMessage) }
-        var args = ["exec", "--skip-git-repo-check",
-                    "--output-last-message", lastMessage.path, "-"]
-        if !model.isEmpty { args.insert(contentsOf: ["-m", model], at: 1) }
+        // Measured with codex 0.166: the user's plugins and MCP servers cost
+        // extra tokens and startup errors on every call. --ignore-user-config
+        // skips config.toml (login still works), --ephemeral skips saving a
+        // session, and the rest drops tools a text completion never uses
+        // (~20.5k -> ~13k input tokens for a one-word reply).
+        var head = ["exec", "--skip-git-repo-check"]
+        if !model.isEmpty { head += ["-m", model] }
+        let tail = ["--output-last-message", lastMessage.path, "-"]
+        let lean = ["--ephemeral", "--ignore-user-config", "--ignore-rules",
+                    "-s", "read-only", "-c", "web_search=\"disabled\"",
+                    "--disable", "apps", "--disable", "browser_use",
+                    "--disable", "computer_use"]
         let prompt = system + "\n\n" + user
-        let result = try await run(binary: binary, args: args, stdin: prompt, timeout: timeout)
+        let result = try await runLeanFirst(binary: binary, lean: head + lean + tail,
+                                            plain: head + tail, stdin: prompt, timeout: timeout)
         let text = (try? String(contentsOf: lastMessage, encoding: .utf8))?
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if result.exitCode != 0 || text.isEmpty {
@@ -96,6 +117,22 @@ enum CLIRunner {
                            loginHint: "Open Terminal, run `codex login`, and sign in with ChatGPT.")
         }
         return text
+    }
+
+    /// Tries the lean flags first. An older CLI that doesn't know one of them
+    /// exits with an argument error — then the call is retried once with the
+    /// plain flags, so a CLI update on either side can't break summaries.
+    private static func runLeanFirst(binary: String, lean: [String], plain: [String],
+                                     stdin: String, timeout: TimeInterval) async throws -> RunResult {
+        let first = try await run(binary: binary, args: lean, stdin: stdin, timeout: timeout)
+        if first.exitCode != 0 {
+            let err = first.stderr.lowercased()
+            if err.contains("unexpected argument") || err.contains("unknown option")
+                || err.contains("unknown argument") || err.contains("unrecognized") {
+                return try await run(binary: binary, args: plain, stdin: stdin, timeout: timeout)
+            }
+        }
+        return first
     }
 
     /// Login and usage-limit failures become AIProviderError so the existing

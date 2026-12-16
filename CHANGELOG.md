@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+**Live transcript no longer turns upside down.** During a recording the
+lines of the live transcript could be drawn upside down while their
+"You / Them" headers stayed upright. The lines are now drawn the same way as
+the headers, and a Copy button above the transcript copies it with the notes.
+
 **AI settings in one tab.** AI assistants (MCP), Let assistants add to Griasa
 and Search by meaning moved from System to AI & Actions, next to the AI
 provider and the local model. System keeps permissions, updates and support.

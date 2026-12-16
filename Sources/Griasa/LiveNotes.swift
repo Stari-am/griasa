@@ -255,6 +255,15 @@ struct LiveNotesView: View {
             .sorted { $0.time < $1.time }
     }
 
+    private var transcriptText: String {
+        rows.map { row in
+            switch row {
+            case .seg(let seg): return "\(seg.speaker) · \(stamp(seg.start))\n\(seg.text)"
+            case .note(let note): return "Note · \(stamp(note.time))\n\(note.text)"
+            }
+        }.joined(separator: "\n\n")
+    }
+
     private func stamp(_ t: TimeInterval) -> String {
         "\(Int(t) / 60):\(String(format: "%02d", Int(t) % 60))"
     }
@@ -263,7 +272,17 @@ struct LiveNotesView: View {
         HSplitView {
             // Live transcript + note input
             VStack(alignment: .leading, spacing: 6) {
-                Label("Transcript", systemImage: "text.alignleft").font(.headline)
+                HStack {
+                    Label("Transcript", systemImage: "text.alignleft").font(.headline)
+                    Spacer()
+                    Button("Copy") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(transcriptText, forType: .string)
+                    }
+                    .controlSize(.small)
+                    .disabled(rows.isEmpty)
+                    .help("Copy the live transcript and notes")
+                }
                 Divider()
                 ScrollViewReader { proxy in
                     ScrollView {
@@ -352,7 +371,14 @@ struct LiveNotesView: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text("\(seg.speaker) · \(stamp(seg.start))")
                     .font(.caption2).foregroundStyle(.secondary)
-                Text(seg.text).font(.callout).textSelection(.enabled)
+                // Not `.textSelection(.enabled)`, here or below. Selectable
+                // text is drawn by a different layer, and on macOS that layer
+                // sometimes comes up upside down when it is first drawn while
+                // the window is hidden or the tab is not in front — which is
+                // exactly when a live transcript grows. A whole meeting's lines
+                // were seen flipped while their headers stayed upright. The
+                // transcript is copied with "Copy" instead.
+                Text(seg.text).font(.callout)
             }
         case .note(let note):
             HStack(alignment: .top, spacing: 6) {
@@ -360,7 +386,7 @@ struct LiveNotesView: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Note · \(stamp(note.time))")
                         .font(.caption2).foregroundStyle(.secondary)
-                    Text(note.text).font(.callout).italic().textSelection(.enabled)
+                    Text(note.text).font(.callout).italic()
                 }
             }
             .padding(6)

@@ -7,6 +7,10 @@ lines of the live transcript could be drawn upside down while their
 "You / Them" headers stayed upright. The lines are now drawn the same way as
 the headers, and a Copy button above the transcript copies it with the notes.
 
+**AI settings in one tab.** AI assistants (MCP), Let assistants add to Griasa
+and Search by meaning moved from System to AI & Actions, next to the AI
+provider and the local model. System keeps permissions, updates and support.
+
 ## 1.0.28 — 2026-11-30
 
 **Choose the microphone.** Griasa used to record from whatever macOS had as

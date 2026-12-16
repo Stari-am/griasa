@@ -82,7 +82,7 @@ struct OnboardingView: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Label("Optional: the assistant you already have open", systemImage: "3.circle.fill")
                             .font(.headline)
-                        Text("Griasa can answer questions from Claude, Codex, Cursor or anything else that speaks MCP — what is open, who owes what, what the next meeting holds — without you opening Griasa. **Off until you switch it on** in Settings → System → AI assistants (MCP), which will also copy a ready configuration for your client.")
+                        Text("Griasa can answer questions from Claude, Codex, Cursor or anything else that speaks MCP — what is open, who owes what, what the next meeting holds — without you opening Griasa. **Off until you switch it on** in Settings → AI & Actions → AI assistants (MCP), which will also copy a ready configuration for your client.")
                         Text("Reading only: an assistant can change nothing. But what it reads goes wherever that assistant sends its context, which is why a meeting's summary and its transcript are separate questions — asking about promises cannot pull whole conversations into a cloud model by accident.")
                             .font(.caption)
                             .foregroundStyle(.secondary)

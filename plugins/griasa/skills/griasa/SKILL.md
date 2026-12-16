@@ -55,4 +55,4 @@ below read it.
 ## If the tools fail
 
 "Griasa is not running" means the app is closed or *AI assistants (MCP)* is off in
-its Settings → System. Tell the user that, in one line, and stop.
+its Settings → AI & Actions. Tell the user that, in one line, and stop.

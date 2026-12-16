@@ -589,6 +589,7 @@ private struct AISettings: View {
                     }
                 }
             }
+            AssistantSettings(state: state)
         }
         .onAppear {
             LocalModelCard.showIfNeeded()
@@ -1076,11 +1077,13 @@ private struct SnippetsSettings: View {
     }
 }
 
-private struct SystemSettings: View {
+/// What assistants and the search model may do with Griasa: the MCP endpoint,
+/// the switch that lets assistants add to it, and search by meaning. Shown in
+/// the AI & Actions tab, with the rest of the AI settings.
+private struct AssistantSettings: View {
     @ObservedObject var state: AppState
     @State private var tokenCopied = false
     @ObservedObject private var mcp = MCPServer.shared
-    @ObservedObject private var stats = UsageStats.shared
     @ObservedObject private var search = SemanticSearch.shared
     /// "Let assistants add to Griasa": the one switch for both MCP write tools
     /// and the local HTTP endpoint. An organisation can only close it; when its
@@ -1170,7 +1173,7 @@ private struct SystemSettings: View {
     }
 
     var body: some View {
-        SettingsTab {
+        Group {
             Section("AI assistants (MCP)") {
                 Toggle("Let assistants on this Mac read Griasa", isOn: $state.mcpEnabled)
                     .disabled(ManagedPolicy.live.isLocked("mcpEnabled"))
@@ -1217,6 +1220,16 @@ private struct SystemSettings: View {
             Section("Search by meaning") {
                 searchByMeaning
             }
+        }
+    }
+}
+
+private struct SystemSettings: View {
+    @ObservedObject var state: AppState
+    @ObservedObject private var stats = UsageStats.shared
+
+    var body: some View {
+        SettingsTab {
             Section("Permissions") {
                 PermissionsList()
             }

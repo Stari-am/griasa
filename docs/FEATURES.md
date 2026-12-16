@@ -167,7 +167,7 @@ first step.
 **Assistants (MCP)**
 - *Line:* Claude, Codex or Cursor answer from your meetings.
 - *Description:* A local endpoint with its own token lets any MCP assistant read your promises, decisions, people, meetings and the next brief, and Claude Desktop installs it in one click. It is read-only. Summaries and transcripts are separate questions, so asking about promises does not hand months of conversation to a cloud model.
-- *Where:* Settings → System → AI assistants (MCP).
+- *Where:* Settings → AI & Actions → AI assistants (MCP).
 - *First step:* switch it on and add it to your assistant.
 
 **Local models**

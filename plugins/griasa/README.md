@@ -17,7 +17,7 @@ the conversation. Griasa's tools only read, unless you switch on "Let assistants
 add to Griasa", which lets them propose chats and closures for you to accept.
 Privacy policy: https://stari-am.github.io/griasa/privacy.html
 
-**Needs:** Griasa running on the same Mac with *Settings → System → AI assistants
+**Needs:** Griasa running on the same Mac with *Settings → AI & Actions → AI assistants
 (MCP)* on, and Node.js (Claude Desktop ships its own).
 
 In Claude Code:

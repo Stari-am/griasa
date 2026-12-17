@@ -1,6 +1,27 @@
 # Changelog
 
-## Unreleased
+## 1.0.29 — 2026-12-16
+
+**Import your notes from Granola.** Import Notes has an Import from Granola…
+button. Paste an API key from Granola (Settings → Connectors → API keys) and
+Griasa reads your notes through Granola's documented API: the summary, the
+notes you typed, the attendees, dated by when the meeting was scheduled.
+Transcripts and promise-finding are optional and off by default. Notes already
+imported are skipped. The key stays in your keychain and goes only to Granola.
+Granola gives API keys on its Business and Enterprise plans, and returns only
+notes that have a summary. History now keeps 2000 entries instead of 500, and
+an import only fills free room: it never pushes out your own meetings.
+
+**Lighter Claude Code and Codex calls.** With Claude Code or Codex as the AI
+provider, every request used to load your whole setup: MCP connectors,
+plugins, skills and hooks. Griasa now starts them without it, so a summary
+sends a fraction of the tokens it did and no session file is written per
+call. Your login is unaffected. An older CLI that doesn't know the new options
+gets the previous ones.
+
+**See what Griasa connects to.** `Support/privacy-check.sh` watches the
+running app and the helpers it starts, and lists every connection that leaves
+this Mac. The README explains what a clean result shows and what it doesn't.
 
 **Live transcript no longer turns upside down.** During a recording the
 lines of the live transcript could be drawn upside down while their

@@ -36,12 +36,14 @@ final class DecisionStore: ObservableObject {
         guard let i = decisions.firstIndex(where: { $0.id == decision.id }) else { return }
         decisions[i].reversed = reversed
         decisions[i].reversedNote = reversed ? note : nil
+        decisions[i].edited = true
         save()
     }
 
     func setRevisit(_ decision: Decision, _ date: Date?) {
         guard let i = decisions.firstIndex(where: { $0.id == decision.id }) else { return }
         decisions[i].revisitDate = date
+        decisions[i].edited = true
         save()
     }
 
@@ -49,7 +51,20 @@ final class DecisionStore: ObservableObject {
         guard let i = decisions.firstIndex(where: { $0.id == decision.id }) else { return }
         decisions[i].text = text
         decisions[i].why = why
+        decisions[i].edited = true
         save()
+    }
+
+    /// Rebuilt notes: swaps this meeting's untouched decisions for `incoming`
+    /// (see `DecisionReplacement`). Returns how many were added.
+    @discardableResult
+    func replace(forEntry id: UUID, with incoming: [Decision]) -> Int {
+        let plan = DecisionReplacement.plan(existing: decisions, entryID: id, incoming: incoming)
+        decisions.removeAll { plan.remove.contains($0.id) }
+        let add = DecisionReplacement.withoutDuplicates(plan.add, against: decisions)
+        decisions.insert(contentsOf: add, at: 0)
+        if !plan.remove.isEmpty || !add.isEmpty { save() }
+        return add.count
     }
 
     func delete(_ decision: Decision) {
@@ -118,12 +133,19 @@ enum DecisionExtractor {
     @discardableResult
     static func extract(markdown: String, rawTranscript: String?, participants: [String], myName: String,
                         sourceTitle: String, sourceEntryID: UUID?, meetingDate: Date,
-                        requireLocal: Bool, promises: [String] = []) async -> Int {
+                        requireLocal: Bool, promises: [String] = [],
+                        replacingEntry: Bool = false) async -> Int {
         guard let found = try? await findDecisions(
             markdown: markdown, rawTranscript: rawTranscript, promises: promises,
             participants: participants, myName: myName,
             sourceTitle: sourceTitle, sourceEntryID: sourceEntryID, meetingDate: meetingDate,
-            requireLocal: requireLocal), !found.decisions.isEmpty else { return 0 }
+            requireLocal: requireLocal) else { return 0 }
+        if replacingEntry {
+            guard let entryID = sourceEntryID,
+                  DecisionReplacement.shouldReplace(requests: found.requests, unreadable: found.unreadable) else { return 0 }
+            return await MainActor.run { DecisionStore.shared.replace(forEntry: entryID, with: found.decisions) }
+        }
+        guard !found.decisions.isEmpty else { return 0 }
         return await MainActor.run {
             found.decisions.reduce(0) { DecisionStore.shared.add($1) ? $0 + 1 : $0 }
         }
@@ -144,6 +166,8 @@ enum DecisionExtractor {
                 NSLocalizedDescriptionKey: "No AI provider configured (Settings → AI & Actions)."
             ])
         }
+        // The previous meeting's items, recapped under "Since last time", are not this meeting's decisions.
+        let markdown = NotesSplice.withoutSection("Since last time", in: markdown)
         let mine = myName.isEmpty ? "You" : myName
         let today = meetingDate.formatted(.iso8601.year().month().day())
         let people = participants.isEmpty ? mine : participants.joined(separator: ", ")

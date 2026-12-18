@@ -40,6 +40,10 @@ struct Commitment: Identifiable, Codable, Equatable {
     /// enough to be worth asking about.
     var reviewedAt: Date?
 
+    /// Set when the user changes the text, owner or date through the app. An
+    /// edited promise survives a rebuild of its meeting's notes.
+    var edited = false
+
     /// The words in the meeting this promise was taken from, and where they
     /// were said ("mm:ss"), when the transcript showed it. Optional: promises
     /// saved before this field, and ones added by hand, have neither.
@@ -74,7 +78,7 @@ struct Commitment: Identifiable, Codable, Equatable {
          suggestedDoneAt: Date? = nil, reviewedAt: Date? = nil,
          sourceQuote: String? = nil, sourceAt: String? = nil,
          sourceChatID: String? = nil, sourceChatDay: String? = nil,
-         sourceMessageID: String? = nil) {
+         sourceMessageID: String? = nil, edited: Bool = false) {
         self.id = id
         self.text = text
         self.owner = owner
@@ -94,6 +98,7 @@ struct Commitment: Identifiable, Codable, Equatable {
         self.sourceChatID = sourceChatID
         self.sourceChatDay = sourceChatDay
         self.sourceMessageID = sourceMessageID
+        self.edited = edited
     }
 
     init(from decoder: Decoder) throws {
@@ -117,5 +122,51 @@ struct Commitment: Identifiable, Codable, Equatable {
         sourceChatID = try container.decodeIfPresent(String.self, forKey: .sourceChatID)
         sourceChatDay = try container.decodeIfPresent(String.self, forKey: .sourceChatDay)
         sourceMessageID = try container.decodeIfPresent(String.self, forKey: .sourceMessageID)
+        edited = try container.decodeIfPresent(Bool.self, forKey: .edited) ?? false
+    }
+
+    /// Something the user did with this promise, so a rebuild of the notes it
+    /// came from must leave it alone.
+    var isTouched: Bool { done || reviewedAt != nil || suggestedDoneQuote != nil || edited }
+}
+
+/// What a rebuild of a meeting's notes does to its promises: the untouched ones
+/// go, the new ones come in, and nothing the user closed or edited comes back
+/// as a second copy.
+enum PromiseReplacement {
+    /// Same normalisation `CommitmentStore.add` uses to spot a repeated promise.
+    static func normalized(_ text: String) -> String {
+        text.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: ".", with: "")
+    }
+
+    /// Whether an extraction may replace anything: it must have asked the model
+    /// at least once and been able to read every reply. A reply that could not
+    /// be read looks the same as "no promises" and must not wipe the old ones.
+    static func shouldReplace(requests: Int, unreadable: Int) -> Bool { requests > 0 && unreadable == 0 }
+
+    /// Drops incoming promises that `CommitmentStore.add` would refuse: the same
+    /// text as a still-open promise already on the list (any meeting).
+    static func withoutOpenDuplicates(_ incoming: [Commitment], against remaining: [Commitment]) -> [Commitment] {
+        var open = Set(remaining.filter { !$0.done }.map { normalized($0.text) })
+        return incoming.filter { open.insert(normalized($0.text)).inserted }
+    }
+
+    static func plan(existing: [Commitment], entryID: UUID, incoming: [Commitment])
+        -> (remove: Set<UUID>, add: [Commitment]) {
+        let mine = existing.filter { $0.sourceEntryID == entryID }
+        let remove = Set(mine.filter { !$0.isTouched }.map(\.id))
+        let touched = mine.filter(\.isTouched)
+        var seen = Set(touched.map { normalized($0.text) })
+        // The rebuilt notes' model words a promise its own way: a reworded copy
+        // of a touched one (same owner, near-same words or quote) is that one.
+        let touchedSeen = touched.map { PromiseDuplicate.entry(text: $0.text, owner: $0.owner, quote: $0.sourceQuote) }
+        var add: [Commitment] = []
+        for item in incoming where seen.insert(normalized(item.text)).inserted {
+            guard !PromiseDuplicate.isDuplicate(text: item.text, owner: item.owner, quote: item.sourceQuote,
+                                                of: touchedSeen) else { continue }
+            add.append(item)
+        }
+        return (remove, add)
     }
 }

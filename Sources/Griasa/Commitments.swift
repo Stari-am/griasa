@@ -137,15 +137,27 @@ final class CommitmentStore: ObservableObject {
         for index in commitments.indices
         where wanted.contains(commitments[index].id) && commitments[index].owner != owner {
             commitments[index].owner = owner
+            commitments[index].edited = true
             touched += 1
         }
         if touched > 0 { save() }
         return touched
     }
 
+    /// Rebuilt notes: swaps this meeting's untouched promises for `incoming`
+    /// (see `PromiseReplacement`). Returns how many were added.
+    @discardableResult
+    func replace(forEntry id: UUID, with incoming: [Commitment]) -> Int {
+        let plan = PromiseReplacement.plan(existing: commitments, entryID: id, incoming: incoming)
+        commitments.removeAll { plan.remove.contains($0.id) }
+        let add = PromiseReplacement.withoutOpenDuplicates(plan.add, against: commitments)
+        commitments.insert(contentsOf: add, at: 0)
+        if !plan.remove.isEmpty || !add.isEmpty { save() }
+        return add.count
+    }
+
     static func normalize(_ text: String) -> String {
-        text.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
-            .replacingOccurrences(of: ".", with: "")
+        PromiseReplacement.normalized(text)
     }
 
     private func load() {
@@ -231,10 +243,17 @@ enum CommitmentExtractor {
         var unreadable = 0
     }
 
+    /// Thrown by a replacing `extract` whose run was not clean enough to replace
+    /// anything: the meeting's promises and decisions were left as they were.
+    static let notReplaced = NSError(domain: "Griasa", code: 12, userInfo: [
+        NSLocalizedDescriptionKey: "some of the model's replies could not be read, so the previous ones were kept"
+    ])
+
     /// Extracts commitments and adds the genuinely new ones to the store,
     /// returning how many were added. Throws on a provider error so callers on
     /// the typing/UI path can report it (the account alert fires via
     /// AIFormatter); the background auto-extract calls this with `try?`.
+    /// With `replacingEntry`, a run not clean enough to replace throws `notReplaced`.
     @discardableResult
     /// - Parameter meetingDate: when the conversation happened. "By Friday" is
     ///   resolved from it, and each promise is dated by it — for a meeting
@@ -242,7 +261,8 @@ enum CommitmentExtractor {
     ///   can be weeks old, and a promise from last month must not look new.
     static func extract(markdown: String, participants: [String], myName: String,
                         sourceTitle: String, sourceEntryID: UUID?,
-                        meetingDate: Date = Date(), requireLocal: Bool = false) async throws -> Int {
+                        meetingDate: Date = Date(), requireLocal: Bool = false,
+                        replacingEntry: Bool = false) async throws -> Int {
         // The words that were actually said are on disk next to the notes; a
         // long meeting on a local model reads them, part by part, instead of
         // the notes. Only looked up when it can matter.
@@ -271,7 +291,20 @@ enum CommitmentExtractor {
             markdown: markdown, rawTranscript: raw ?? entryPath.flatMap(MeetingTranscriber.rawTranscript(besideNotes:)),
             participants: participants, myName: myName, sourceTitle: sourceTitle,
             sourceEntryID: sourceEntryID, meetingDate: meetingDate, requireLocal: requireLocal,
-            promises: found.commitments.map(\.text))
+            promises: found.commitments.map(\.text),
+            replacingEntry: replacingEntry
+                && PromiseReplacement.shouldReplace(requests: found.requests, unreadable: found.unreadable))
+        if replacingEntry {
+            // Only a clean, non-empty-handed run may replace; otherwise leave the
+            // store alone and say so, so nobody reads "nothing found" into it.
+            guard let entryID = sourceEntryID,
+                  PromiseReplacement.shouldReplace(requests: found.requests, unreadable: found.unreadable) else {
+                throw notReplaced
+            }
+            return await MainActor.run {
+                withAnimation(.snappy) { CommitmentStore.shared.replace(forEntry: entryID, with: found.commitments) }
+            }
+        }
         guard !found.commitments.isEmpty else { return 0 }
 
         return await MainActor.run {
@@ -308,6 +341,9 @@ enum CommitmentExtractor {
 
         if let mapActions {
             var found = Found()
+            // Read from a file the parts run already wrote, no model reply to misread:
+            // a clean run, so a rebuild may replace (`shouldReplace` needs requests > 0).
+            found.requests = 1
             let dateParser = ISO8601DateFormatter()
             dateParser.formatOptions = [.withFullDate]
             var seen: [PromiseDuplicate.Seen] = []
@@ -326,6 +362,8 @@ enum CommitmentExtractor {
             }
             return found
         }
+        // The previous meeting's items, recapped under "Since last time", are not this meeting's promises.
+        let markdown = NotesSplice.withoutSection("Since last time", in: markdown)
         let language = Prompts.languageLine(MeetingLanguage.name(of: rawTranscript ?? markdown))
         var instructions = Prompts.text(.commitments) + Prompts.commitmentQuoteRules + language
         // What is asked, and the text each answer is checked against.

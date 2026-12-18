@@ -33,11 +33,14 @@ struct Decision: Identifiable, Codable, Equatable {
     /// not deleted: that it was decided and then reversed is history too.
     var reversed = false
     var reversedNote: String?
+    /// Set when the user changes the text, reason, reversal or revisit date. An
+    /// edited decision survives a rebuild of its meeting's notes.
+    var edited = false
 
     init(id: UUID = UUID(), text: String, why: String? = nil, decidedBy: String? = nil,
          alternatives: [String] = [], quote: String? = nil, at: String? = nil,
          sourceTitle: String, sourceEntryID: UUID? = nil, date: Date = Date(),
-         revisitDate: Date? = nil, reversed: Bool = false, reversedNote: String? = nil) {
+         revisitDate: Date? = nil, reversed: Bool = false, reversedNote: String? = nil, edited: Bool = false) {
         self.id = id
         self.text = text
         self.why = why
@@ -51,6 +54,7 @@ struct Decision: Identifiable, Codable, Equatable {
         self.revisitDate = revisitDate
         self.reversed = reversed
         self.reversedNote = reversedNote
+        self.edited = edited
     }
 
     init(from decoder: Decoder) throws {
@@ -68,12 +72,41 @@ struct Decision: Identifiable, Codable, Equatable {
         revisitDate = try container.decodeIfPresent(Date.self, forKey: .revisitDate)
         reversed = try container.decodeIfPresent(Bool.self, forKey: .reversed) ?? false
         reversedNote = try container.decodeIfPresent(String.self, forKey: .reversedNote)
+        edited = try container.decodeIfPresent(Bool.self, forKey: .edited) ?? false
     }
+
+    /// Something the user did with this decision, so a rebuild must leave it alone.
+    var isTouched: Bool { edited }
 
     /// Whether this is due to be looked at again on `day` or before it.
     func needsRevisit(on day: Date, calendar: Calendar = .current) -> Bool {
         guard !reversed, let revisitDate else { return false }
         return calendar.startOfDay(for: revisitDate) <= calendar.startOfDay(for: day)
+    }
+}
+
+/// What a rebuild of a meeting's notes does to its decisions; see `PromiseReplacement`.
+enum DecisionReplacement {
+    static func shouldReplace(requests: Int, unreadable: Int) -> Bool {
+        PromiseReplacement.shouldReplace(requests: requests, unreadable: unreadable)
+    }
+
+    /// Drops incoming decisions that `DecisionStore.add` would refuse.
+    static func withoutDuplicates(_ incoming: [Decision], against remaining: [Decision]) -> [Decision] {
+        var kept = remaining
+        var out: [Decision] = []
+        for item in incoming where !DecisionRules.isDuplicate(item, of: kept) { out.append(item); kept.append(item) }
+        return out
+    }
+
+    static func plan(existing: [Decision], entryID: UUID, incoming: [Decision])
+        -> (remove: Set<UUID>, add: [Decision]) {
+        let mine = existing.filter { $0.sourceEntryID == entryID }
+        let remove = Set(mine.filter { !$0.isTouched }.map(\.id))
+        var seen = Set(mine.filter(\.isTouched).map { DecisionRules.normalized($0.text) })
+        var add: [Decision] = []
+        for item in incoming where seen.insert(DecisionRules.normalized(item.text)).inserted { add.append(item) }
+        return (remove, add)
     }
 }
 

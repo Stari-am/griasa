@@ -18,6 +18,8 @@ enum MeetingAttendance {
         /// Attendees other than the user, as the calendar gives them — a
         /// display name, an address, often only one of the two.
         var attendees: [Attendee]
+        /// Identifies the recurring series the event belongs to; nil when it does not repeat.
+        var seriesID: String? = nil
 
         struct Attendee: Equatable {
             var name: String?

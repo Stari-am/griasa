@@ -609,7 +609,8 @@ final class LocalModelSetup: ObservableObject {
                 done = status.hasPrefix("✓") || status.hasPrefix("No new commitments")
             } else {
                 status = await HistoryStore.shared.reprocessMeeting(entry, allowCloudFallback: false,
-                                                                    requireExtraction: true, requireLocal: true)
+                                                                    requireExtraction: true, requireLocal: true,
+                                                                    replacePromises: false)
                 // A transcript that is gone will never succeed, so it goes.
                 done = status.hasPrefix("✓") || status.contains("isn't on disk anymore")
             }

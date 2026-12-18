@@ -10,7 +10,8 @@ enum MeetingTranscriber {
     /// was nothing to transcribe.
     static func process(folder: URL, localeIdentifiers: [String], vocabulary: [String],
                         participants: [String] = [], myName: String = "",
-                        notes: [LiveNote] = []) async -> URL? {
+                        notes: [LiveNote] = [], template: MeetingTemplate = .general,
+                        previous: String? = nil) async -> URL? {
         let micURL = folder.appendingPathComponent("microphone.caf")
         let systemURL = folder.appendingPathComponent("system-audio.caf")
 
@@ -57,8 +58,10 @@ enum MeetingTranscriber {
             do {
                 let formatted = try await aiFormat(raw: raw, participants: participants,
                                                    myName: myName, hasNotes: !notes.isEmpty,
-                                                   actionsFile: LongMeetingNotes.actionsFile(besideNotes: output))
-                try formatted.write(to: output, atomically: true, encoding: .utf8)
+                                                   actionsFile: LongMeetingNotes.actionsFile(besideNotes: output),
+                                                   template: template, previous: previous)
+                try TemplateMarker.stamped(formatted, id: template.id, name: template.name)
+                    .write(to: output, atomically: true, encoding: .utf8)
                 return output
             } catch {
                 NSLog("Griasa: transcript formatting failed: %@", error.localizedDescription)
@@ -66,8 +69,10 @@ enum MeetingTranscriber {
         }
 
         // No provider (or the call failed): still deliver the raw merged transcript.
-        let fallback = "# Meeting transcript (raw)\n\n_Configure an AI provider in Griasa Settings to get a cleaned-up transcript with summary and action items._\n\n```\n\(raw)\n```\n"
-        try? fallback.write(to: output, atomically: true, encoding: .utf8)
+        let fallback = NotesSplice.rawFallbackHeading + "\n\n_Configure an AI provider in Griasa Settings to get a cleaned-up transcript with summary and action items._\n\n```\n\(raw)\n```\n"
+        // The marker keeps the chosen template for when the notes are made later.
+        try? TemplateMarker.stamped(fallback, id: template.id, name: template.name)
+            .write(to: output, atomically: true, encoding: .utf8)
         return output
     }
 
@@ -76,25 +81,54 @@ enum MeetingTranscriber {
     /// and left only the raw fallback. Reads the saved raw dialogue next to the
     /// transcript file, rewrites the markdown in place, and returns it. Throws
     /// if the raw file is gone or the provider errors.
+    ///
+    /// The file as it was is kept as `meeting-transcript.previous.md` (one level)
+    /// before the new one is written. With `keepTranscript` only the notes above
+    /// `## Transcript` are rebuilt and the transcript stays exactly as it was; a
+    /// file with no transcript section is rebuilt whole.
     static func reformat(transcriptFile: URL, participants: [String],
                          myName: String, allowCloudFallback: Bool = true,
-                         requireLocal: Bool = false, meetingDate: Date = Date()) async throws -> String {
+                         requireLocal: Bool = false, meetingDate: Date = Date(),
+                         template: MeetingTemplate = .general, previous: String? = nil,
+                         keepTranscript: Bool = false) async throws -> String {
         let rawURL = transcriptFile.deletingLastPathComponent()
             .appendingPathComponent("transcript-raw.txt")
         guard let raw = try? String(contentsOf: rawURL, encoding: .utf8),
               !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw NSError(domain: "Griasa", code: 11, userInfo: [
-                NSLocalizedDescriptionKey: "The raw transcript for this meeting isn't on disk anymore, so it can't be re-summarized."
+                NSLocalizedDescriptionKey: rawMissingReason
             ])
         }
+        let current = try? String(contentsOf: transcriptFile, encoding: .utf8)
+        let spliced = keepTranscript && current.map {
+            $0.range(of: TranscriptAssembler.transcriptHeadingPattern, options: .regularExpression) != nil
+        } == true
         let formatted = try await aiFormat(raw: raw, participants: participants,
                                            myName: myName, hasNotes: raw.contains("📝 NOTE:"),
                                            allowCloudFallback: allowCloudFallback,
                                            requireLocal: requireLocal,
                                            actionsFile: LongMeetingNotes.actionsFile(besideNotes: transcriptFile),
-                                           meetingDate: meetingDate)
-        try formatted.write(to: transcriptFile, atomically: true, encoding: .utf8)
-        return formatted
+                                           meetingDate: meetingDate, template: template, previous: previous,
+                                           includeTranscript: !spliced)
+        let body = spliced ? NotesSplice.replacingNotes(in: current!, with: formatted) : formatted
+        let output = TemplateMarker.stamped(body, id: template.id, name: template.name)
+        // Kept only once the new notes are in hand, so a failed rebuild leaves the last backup alone.
+        // The raw fallback holds no notes, so it does not replace a backup that may.
+        if let current, !NotesSplice.isRawFallback(current) {
+            try current.write(to: NotesSplice.previousVersionURL(besideNotes: transcriptFile),
+                              atomically: true, encoding: .utf8)
+        }
+        try output.write(to: transcriptFile, atomically: true, encoding: .utf8)
+        return output
+    }
+
+    /// Why a meeting whose `transcript-raw.txt` is gone cannot be rebuilt.
+    static let rawMissingReason = "The raw transcript for this meeting isn't on disk anymore, so it can't be re-summarized."
+
+    /// Whether `transcript-raw.txt` is still beside the notes (existence only, nothing read).
+    static func hasRawTranscript(besideNotes path: String) -> Bool {
+        FileManager.default.fileExists(atPath: URL(fileURLWithPath: path).deletingLastPathComponent()
+            .appendingPathComponent("transcript-raw.txt").path)
     }
 
     /// The raw dialogue saved beside a meeting's notes file, if it is still there.
@@ -126,22 +160,28 @@ enum MeetingTranscriber {
                          hasNotes: Bool, allowCloudFallback: Bool = true,
                          requireLocal: Bool = false, config configOverride: LLMConfig? = nil,
                          mode: NotesMode = .automatic, actionsFile: URL? = nil,
-                         meetingDate: Date = Date(), timeout: TimeInterval = 300) async throws -> String {
+                         meetingDate: Date = Date(), timeout: TimeInterval = 300,
+                         template: MeetingTemplate = .general, previous: String? = nil,
+                         includeTranscript: Bool = true) async throws -> String {
         // The promises of a previous summary of this meeting are not these notes'.
         if let actionsFile { try? FileManager.default.removeItem(at: actionsFile) }
         let config = configOverride ?? LLMConfig.current()
+        // The previous meeting's block rides in the same request, so it comes out of the transcript's share.
+        let limit = TranscriptChunker.singlePassLimit(contextCharLimit: config.contextCharLimit,
+                                                      previousChars: Prompts.usablePrevious(previous)?.count ?? 0)
         // A long meeting on a local model is read in parts rather than cut: the
         // single pass kept only the end and lost the agenda and the early decisions.
         let inParts = mode == .chunked
             || (mode == .automatic && TranscriptChunker.shouldChunk(
                     isLocal: config.runsOnThisMac, characters: raw.count,
-                    maxChars: TranscriptChunker.chunkSize(contextCharLimit: config.contextCharLimit)))
+                    maxChars: TranscriptChunker.chunkSize(contextCharLimit: limit)))
         if inParts {
             do {
                 let output = try await LongMeetingNotes.make(
                     raw: raw, participants: participants, myName: myName, hasNotes: hasNotes,
                     allowCloudFallback: allowCloudFallback, requireLocal: requireLocal,
-                    config: configOverride, meetingDate: meetingDate, timeout: timeout)
+                    config: configOverride, meetingDate: meetingDate, timeout: timeout,
+                    template: template, previous: previous)
                 if let actionsFile, let data = try? JSONEncoder().encode(output.actions) {
                     try? data.write(to: actionsFile, options: .atomic)
                 }
@@ -163,50 +203,18 @@ enum MeetingTranscriber {
         // dents them); a local model's budget is the one the meeting just
         // exceeded only when `singlePass` is forced.
         var transcript = raw
-        let limit = config.contextCharLimit
         if transcript.count > limit {
             transcript = String(transcript.suffix(limit))
             transcript = "[…earlier part of the meeting truncated to fit the model's context…]\n" + transcript
         }
 
-        var speakerRules = """
-        The two speaker labels mean: "You" is the user's microphone, "Them" is everything the \
-        computer played (all remote participants, mixed into one track).
-        """
-        if !participants.isEmpty {
-            let mine = myName.isEmpty ? "the user" : myName
-            speakerRules += """
+        let system = Prompts.notesSystem(Prompts.text(.meetingNotes), template: template, previous: previous,
+                                         includeTranscript: includeTranscript, participants: participants,
+                                         myName: myName, hasNotes: hasNotes)
+        // Earlier meetings' notes are data, so they go with the transcript, not into the instructions.
+        let user = Prompts.notesUserInput(transcript: transcript, previous: previous)
 
-
-            Participants on this call: \(participants.joined(separator: ", ")).
-            Attribute speakers to these real names in the Transcript:
-            - Label the "You" track as \(mine).
-            - Split the "Them" track among the other participants using conversational cues — \
-            self-introductions, people addressing each other by name (e.g. "Вань, расскажешь…" → the \
-            next "Them" speaker is Ваня), topic ownership, and turn-taking. Use "**Name:**" labels.
-            - When you genuinely cannot tell which participant is speaking, use "**Speaker:**" rather \
-            than guessing. Never invent names beyond the provided list.
-            In Action items, attribute owners to these names too.
-            """
-        }
-
-        var noteRules = ""
-        if hasNotes {
-            noteRules = """
-
-
-            Lines in the form "[mm:ss] 📝 NOTE: …" are notes the user typed by hand during the \
-            meeting — their own words, not recognized speech, so they are highly reliable. \
-            Reflect their content prominently in Summary, Key points and Action items, and keep \
-            each one in the Transcript at its place as a Markdown blockquote: \
-            "> 📝 **Note [mm:ss]:** …".
-            """
-        }
-
-        let system = Prompts.text(.meetingNotes)
-            .filling(["speakerRules": speakerRules, "noteRules": noteRules])
-
-        return try await AIFormatter.complete(system: system, user: transcript,
+        return try await AIFormatter.complete(system: system, user: user,
                                               tier: .smart, maxTokens: 16000, timeout: timeout,
                                               // The one place a meeting asks about the cloud:
                                               // the parts never do.

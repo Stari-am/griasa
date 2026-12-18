@@ -40,6 +40,12 @@ struct HistoryEntry: Identifiable, Codable, Equatable {
     /// For meetings: who was on the call (drives the People pages). Optional
     /// so history saved before this field existed still decodes.
     var participants: [String]?
+    /// For meetings: the template the notes were built with, its name at the
+    /// time (shown if the template is later deleted), and the recurring
+    /// calendar series it belonged to. Optional so older history decodes.
+    var templateID: UUID?
+    var templateName: String?
+    var seriesKey: String?
 
     /// One-line preview for the sidebar. Skips Markdown headings and strips
     /// inline markers, because every meeting's first line is "## Summary" and a
@@ -88,11 +94,13 @@ final class HistoryStore: ObservableObject {
     @discardableResult
     func add(kind: HistoryEntry.Kind, title: String, text: String, filePath: String? = nil,
              projectID: UUID? = nil, participants: [String]? = nil, date: Date = Date(),
-             deferSave: Bool = false) -> UUID? {
+             deferSave: Bool = false, id: UUID = UUID(), templateID: UUID? = nil,
+             templateName: String? = nil, seriesKey: String? = nil) -> UUID? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
-        var entry = HistoryEntry(kind: kind, title: title, text: trimmed, filePath: filePath,
-                                 participants: participants)
+        var entry = HistoryEntry(id: id, kind: kind, title: title, text: trimmed, filePath: filePath,
+                                 participants: participants, templateID: templateID,
+                                 templateName: templateName, seriesKey: seriesKey)
         entry.date = date
         // Newest first, which every reader assumes. Something recorded now goes
         // on top as before; notes imported from an older meeting go where that
@@ -224,11 +232,21 @@ final class HistoryStore: ObservableObject {
     static let alreadyWorking = "Already working on this meeting."
 
     /// Re-run the AI meeting summary from the saved raw transcript — for
-    /// meetings the AI couldn't process the first time (no provider / failure).
+    /// meetings the AI couldn't process the first time (no provider / failure),
+    /// a plain "Re-summarize", or a template change in History.
     /// Rebuilds the notes, updates the entry, then refreshes commitments.
     /// Returns a short status line for the UI.
     ///
+    /// The notes it replaces are kept as the previous version (`reformat` does
+    /// that), and the promises and decisions of this meeting that the user has
+    /// not touched are replaced by the new ones, so a rebuild never adds them twice.
+    ///
     /// - Parameters:
+    ///   - template: a template picked in History. Only the notes above
+    ///     `## Transcript` are rebuilt, the transcript is carried over as it is,
+    ///     and the choice is remembered for the meeting's calendar series.
+    ///     nil (Re-summarize, catch-up) rebuilds the whole file with the
+    ///     meeting's own template, General when it is not known.
     ///   - allowCloudFallback: false for the background catch-up, which must
     ///     never ask about, or use, a cloud provider.
     ///   - requireExtraction: true for the catch-up, where the promises are half
@@ -237,15 +255,19 @@ final class HistoryStore: ObservableObject {
     ///     written it to the meeting's file, and History must not show the raw
     ///     text beside a file that says otherwise — so the catch-up records that
     ///     only the promises are owed (`PendingSummaries.summarySaved`) and
-    ///     collects them next time. Nothing is added by a failed extraction, so
-    ///     that run cannot add them twice.
+    ///     collects them next time.
     ///   - requireLocal: true for the catch-up: every request goes only to the
     ///     model on this Mac (see `AIFormatter.complete`).
+    ///   - replacePromises: false for the catch-up, which adds as it always has:
+    ///     a meeting it summarizes for the first time has nothing to replace, and
+    ///     one unreadable part must not cost every promise found.
     ///
     /// Promises collected here, by any caller, settle the meeting in the
     /// catch-up queue, so the catch-up never collects them a second time.
-    func reprocessMeeting(_ entry: HistoryEntry, allowCloudFallback: Bool = true,
-                          requireExtraction: Bool = false, requireLocal: Bool = false) async -> String {
+    func reprocessMeeting(_ entry: HistoryEntry, template picked: MeetingTemplate? = nil,
+                          allowCloudFallback: Bool = true,
+                          requireExtraction: Bool = false, requireLocal: Bool = false,
+                          replacePromises: Bool = true) async -> String {
         guard entry.kind == .meeting, let path = entry.filePath else {
             return "Only meeting recordings can be re-summarized."
         }
@@ -259,32 +281,149 @@ final class HistoryStore: ObservableObject {
         defer { working.remove(entry.id) }
         let participants = entry.participants ?? []
         let myName = ParticipantRoster.shared.myName
+        let templates = MeetingTemplateStore.shared
+        let template = picked ?? templates.template(id: entry.templateID)
+            ?? templates.template(id: MeetingTemplate.generalID) ?? .general
+        // Only a series memory write or a "Since last time" lookup needs the series.
+        let seriesKey = picked != nil || template.sinceLastTime ? seriesKey(for: entry) : entry.seriesKey
+        let notesURL = URL(fileURLWithPath: path)
+        let previous = AppState.sinceLastTimeInput(
+            template: template, meetingDate: entry.date, seriesKey: seriesKey,
+            participants: participants, myName: myName, excluding: entry.id,
+            folder: notesURL.deletingLastPathComponent())
         do {
             let markdown = try await MeetingTranscriber.reformat(
-                transcriptFile: URL(fileURLWithPath: path),
+                transcriptFile: notesURL,
                 participants: participants, myName: myName,
                 allowCloudFallback: allowCloudFallback, requireLocal: requireLocal,
-                meetingDate: entry.date)
+                meetingDate: entry.date, template: template, previous: previous,
+                keepTranscript: picked != nil)
             let title = MeetingTranscriber.title(fromMarkdown: markdown)
             // The file now holds the new summary; History says the same.
+            setTemplate(id: entry.id, templateID: template.id, templateName: template.name)
             updateEntry(id: entry.id, title: title, text: markdown)
-            var added = 0
+            // A template chosen here is an explicit choice: the series' next
+            // meeting starts from it.
+            if picked != nil, let seriesKey { templates.remember(template.id, forSeries: seriesKey) }
+            let count: Int
             do {
-                added = try await CommitmentExtractor.extract(
+                count = try await CommitmentExtractor.extract(
                     markdown: markdown, participants: participants, myName: myName,
-                    sourceTitle: title, sourceEntryID: entry.id, requireLocal: requireLocal)
+                    sourceTitle: title, sourceEntryID: entry.id, meetingDate: entry.date,
+                    requireLocal: requireLocal, replacingEntry: replacePromises)
+                // Only after a clean extraction: a refused or failed one is still owed.
                 LocalModelSetup.shared.promisesCollected(entry.id)
             } catch {
                 if requireExtraction {
                     return "✗ Summary rebuilt, but promises could not be collected: \(error.localizedDescription)"
                 }
+                return "✓ Summary rebuilt · promises not refreshed: \(error.localizedDescription)"
             }
-            return added > 0
-                ? "✓ Summary rebuilt · \(added) commitment\(added == 1 ? "" : "s") added"
-                : "✓ Summary rebuilt"
+            guard count > 0 else { return "✓ Summary rebuilt" }
+            // Replacing re-adds the meeting's open promises, so "added" would overstate it.
+            return "✓ Summary rebuilt · \(count) commitment\(count == 1 ? "" : "s")" + (replacePromises ? "" : " added")
         } catch {
             return "✗ \(error.localizedDescription)"
         }
+    }
+
+    /// Puts the notes the last rebuild replaced back, and keeps the ones it
+    /// replaces as the previous version, so restoring again flips back. No model
+    /// is asked for notes: the title and template come from the restored file
+    /// (General when it names none), then the meeting's untouched promises and
+    /// decisions are collected again from it.
+    func restorePreviousVersion(_ entry: HistoryEntry) async -> String {
+        guard entry.kind == .meeting, let path = entry.filePath else {
+            return "Only meeting recordings have a previous version."
+        }
+        let notesURL = URL(fileURLWithPath: path)
+        let backupURL = NotesSplice.previousVersionURL(besideNotes: notesURL)
+        guard let restored = try? String(contentsOf: backupURL, encoding: .utf8) else {
+            return "There is no previous version of this meeting's notes."
+        }
+        guard !working.contains(entry.id) else { return Self.alreadyWorking }
+        working.insert(entry.id)
+        defer { working.remove(entry.id) }
+        do {
+            try Self.swap(notesURL, backupURL)
+        } catch {
+            return "✗ \(error.localizedDescription)"
+        }
+        // Promises saved by a rebuild made in parts belong to the notes just
+        // swapped out; left there, the extraction below would read them instead.
+        try? FileManager.default.removeItem(at: LongMeetingNotes.actionsFile(besideNotes: notesURL))
+        let title = MeetingTranscriber.title(fromMarkdown: restored)
+        let marker = TemplateMarker.parse(from: restored)
+        let templateID = marker?.id ?? MeetingTemplate.generalID
+        let storedName = MeetingTemplateStore.shared.template(id: templateID)?.name
+        let name = marker.flatMap { $0.name.isEmpty ? nil : $0.name } ?? storedName ?? MeetingTemplate.general.name
+        setTemplate(id: entry.id, templateID: templateID, templateName: name)
+        updateEntry(id: entry.id, title: title, text: restored)
+        guard AIFormatter.isConfigured else {
+            return "✓ Previous version restored · promises not refreshed (no AI provider)"
+        }
+        let participants = entry.participants ?? []
+        do {
+            let added = try await CommitmentExtractor.extract(
+                markdown: restored, participants: participants,
+                myName: ParticipantRoster.shared.myName, sourceTitle: title,
+                sourceEntryID: entry.id, meetingDate: entry.date, replacingEntry: true)
+            return added > 0
+                ? "✓ Previous version restored · \(added) commitment\(added == 1 ? "" : "s")"
+                : "✓ Previous version restored"
+        } catch {
+            return "✓ Previous version restored · promises not refreshed: \(error.localizedDescription)"
+        }
+    }
+
+    /// Exchanges two files by renaming, so neither version is lost if a step
+    /// fails. A missing `a` just takes `b`'s place.
+    private static func swap(_ a: URL, _ b: URL) throws {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: a.path) else { return try fm.moveItem(at: b, to: a) }
+        let temp = a.deletingLastPathComponent().appendingPathComponent(".swap-\(UUID().uuidString).md")
+        try fm.moveItem(at: b, to: temp)
+        do { try fm.moveItem(at: a, to: b) } catch { try? fm.moveItem(at: temp, to: b); throw error }
+        do { try fm.moveItem(at: temp, to: a) } catch {
+            try? fm.moveItem(at: b, to: a)
+            try? fm.moveItem(at: temp, to: b)
+            throw error
+        }
+    }
+
+    /// The meeting's recurring calendar series: the one stored on it, else the
+    /// event its recording overlapped, looked up now and stored. nil without
+    /// calendar access, without a matching event, or when it does not repeat.
+    private func seriesKey(for entry: HistoryEntry) -> String? {
+        if let key = entry.seriesKey { return key }
+        guard let path = entry.filePath else { return nil }
+        let folder = URL(fileURLWithPath: path).deletingLastPathComponent()
+        func modified(_ name: String) -> Date? {
+            try? folder.appendingPathComponent(name)
+                .resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+        }
+        let audioEnd = ["microphone.caf", "system-audio.caf"].compactMap(modified).max()
+        // The folder name is when the recording started; the entry's date is
+        // when its notes were made, so without the name, the hour before that.
+        let window = SinceLastTime.recordingWindow(folderName: folder.lastPathComponent, audioEnd: audioEnd,
+                                                   rawEnd: modified("transcript-raw.txt"))
+            ?? entry.date.addingTimeInterval(-3600)...entry.date
+        guard let event = ParticipantsPrompt.event(for: window),
+              let key = SinceLastTime.seriesKey(seriesID: event.seriesID, title: event.title)
+        else { return nil }
+        if let index = entries.firstIndex(where: { $0.id == entry.id }) {
+            entries[index].seriesKey = key
+            save()
+        }
+        return key
+    }
+
+    /// Records which template the entry's notes were made with; saved by the
+    /// `updateEntry` that always follows.
+    private func setTemplate(id: UUID, templateID: UUID, templateName: String) {
+        guard let index = entries.firstIndex(where: { $0.id == id }) else { return }
+        entries[index].templateID = templateID
+        entries[index].templateName = templateName
     }
 
     /// Mine an existing entry's text for commitments retrospectively — for

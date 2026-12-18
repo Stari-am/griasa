@@ -2,6 +2,37 @@
 
 ## Unreleased
 
+**Meeting templates.** Your notes now follow a template. Thirteen ship with
+Griasa: General (the notes you had before), 1-1, Interview, Team status sync,
+Introduction, Goals / KPI review, Partner / vendor call, Release readiness /
+daily, Sales call, Customer / user interview, Retrospective, Decision / design
+review and Investor / board. The "who was on the call?" screen has a Notes
+template picker and says why one was chosen: the calendar title, "same as last
+time" or two people. With that question switched off, Griasa picks from the
+calendar alone. Pressing Transcribe also remembers the choice for that
+recurring meeting.
+
+**Since last time.** When the template asks for it, after the Summary, the
+notes say what happened to the previous meeting's open promises, decisions and
+open questions: done, moved or not raised, with a quote from this meeting for
+done and moved. The previous meeting is the last one in the same recurring calendar
+series, otherwise the last one with exactly the same people in the past 60
+days. If there is none, the block is left out. A meeting counts as earlier by
+when its notes were saved, not when the recording started.
+
+**Change the template afterwards.** In History, the template menu on a meeting
+rebuilds only the notes with another template; the transcript stays as it is.
+Picking a template there also remembers it for that recurring meeting. The
+previous version is kept and Restore previous version brings it back (one
+level). Promises you already closed or edited stay; the ones you hadn't
+touched are replaced. Edit, add, duplicate and reset templates in Settings →
+AI & Actions → Meeting templates.
+
+**Promise owners read correctly with timestamps.** When the transcript writes
+the time inside the bold speaker label, owners are no longer saved as
+"[mm:ss] Speaker", and your own promises are no longer counted as someone
+else's.
+
 **A check that Claude Code and Codex calls stay light.** If a CLI update
 rejects one of the flags that keep your MCP servers, plugins and hooks out of
 Griasa's calls, Griasa still retries without them so summaries keep working,

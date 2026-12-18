@@ -337,7 +337,7 @@ enum MCPTools {
         output: result(["found": "boolean"])
     ) { params in
         guard let entry = entry(for: params) else { return ["found": false] }
-        return ["found": true, "title": entry.title, "text": entry.text]
+        return ["found": true, "title": entry.title, "text": TemplateMarker.stripped(entry.text)]
     }
 
     static let brief = Tool(

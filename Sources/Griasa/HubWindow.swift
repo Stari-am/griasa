@@ -270,7 +270,7 @@ struct HubView: View {
             ReminderComposeView()
         case .participants:
             WhoIsWhoView(roster: ParticipantRoster.shared,
-                         onDone: { ParticipantsPrompt.shared.finish($0) })
+                         onDone: { ParticipantsPrompt.shared.finish($0, template: $1, confirmed: $2) })
         case .askProject:
             AskProjectView()
         case .history:

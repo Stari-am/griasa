@@ -45,7 +45,7 @@ enum ProjectFiles {
                 lines.append("source: \"\(path)\"")
             }
             lines.append("---")
-            let content = lines.joined(separator: "\n") + "\n\n" + entry.text + "\n"
+            let content = lines.joined(separator: "\n") + "\n\n" + TemplateMarker.stripped(entry.text) + "\n"
             try content.write(to: dir.appendingPathComponent(fileName(for: entry)),
                               atomically: true, encoding: .utf8)
         } catch {

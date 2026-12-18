@@ -171,7 +171,9 @@ final class MeetingPrepWatcher: ObservableObject {
                     end: event.endDate,
                     attendees: (event.attendees ?? [])
                         .filter { !$0.isCurrentUser && $0.participantType == .person }
-                        .map { .init(name: $0.name, email: $0.url.absoluteString) })
+                        .map { .init(name: $0.name, email: $0.url.absoluteString) },
+                    seriesID: (event.recurrenceRules?.isEmpty == false)
+                        ? (event.calendarItemExternalIdentifier ?? event.calendarItemIdentifier) : nil)
             }
     }
 
@@ -334,11 +336,12 @@ final class MeetingPrepWatcher: ObservableObject {
                                      filePath: entry.filePath)
     }
 
-    /// The "## Summary" section of the meeting notes, if present.
+    /// The "## Summary" section of the meeting notes, if present, without the
+    /// template marker (it ends the notes, so a summary-only file carries it).
     static func summarySection(of markdown: String) -> String? {
         var lines: [String] = []
         var inSummary = false
-        for line in markdown.split(separator: "\n", omittingEmptySubsequences: false) {
+        for line in TemplateMarker.stripped(markdown).split(separator: "\n", omittingEmptySubsequences: false) {
             if line.hasPrefix("## ") {
                 if inSummary { break }
                 inSummary = line.lowercased().contains("summary")

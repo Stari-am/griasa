@@ -437,6 +437,34 @@ do {
           rule: "in finished notes the speaker label of the quoted line decides: the user's name is the user, another name is that person",
           meaning: "cloud notes carry real names; the promise belongs to the one who said it",
           saw: "\(a) / \(b)")
+    // Finished notes put the timestamp inside the bold: `**[77:10] Speaker:** text`.
+    let bold1 = PromiseOwner.paragraphs(of: "**[77:10] Speaker:** I'll send it", myName: "Aik")
+    let bold2 = PromiseOwner.paragraphs(of: "**[77:28] Aik:** I'll send the notes", myName: "Aik")
+    let bold3 = PromiseOwner.paragraphs(of: "**[01:02:03] Anna:** ok", myName: "Aik")
+    let bold4 = PromiseOwner.paragraphs(of: "[77:10] **Anna:** ok", myName: "Aik")
+    check(bold1.first?.speaker == .unknown && bold1.first?.seconds == 4630
+          && bold2.first?.speaker == .you && bold2.first?.seconds == 4648
+          && bold3.first?.speaker == .named("Anna") && bold3.first?.seconds == 3723
+          && bold4.first?.speaker == .named("Anna") && bold4.first?.seconds == 4630,
+          rule: "a speaker label with the timestamp inside the bold is read as the name alone, and the line keeps its time",
+          meaning: "otherwise the owner is saved as \"[77:10] Speaker\" and the user's own promise is counted as someone else's",
+          saw: "\(bold1) / \(bold2) / \(bold3) / \(bold4)")
+    check(RawLine.timestamp(of: "**[77:10] Speaker:** x") == 4630 && RawLine.timestamp(of: "**Anna:** x") == nil,
+          rule: "the timestamp of a line is found inside a leading bold marker too",
+          meaning: "the position of a promise in the meeting comes from it",
+          saw: "\(String(describing: RawLine.timestamp(of: "**[77:10] Speaker:** x")))")
+    let boldNotes = "**[77:10] Speaker:** Next time I will send notes about the team.\n**[77:28] Aik:** I will send you the feedback tomorrow."
+    let boldIndex = PromiseOwner.Index(text: boldNotes, myName: "Aik")
+    let unk = boldIndex.resolve(quote: "Next time I will send notes about the team", modelOwner: "[77:10] Speaker", participants: ["Aik"])
+    let mineBold = boldIndex.resolve(quote: "I will send you the feedback tomorrow", modelOwner: "Aik", participants: ["Aik"])
+    check(unk.owner != "[77:10] Speaker" && !unk.owner.contains("[") && !unk.isMine && mineBold.isMine,
+          rule: "a promise under a bold timestamped label never gets the timestamp in its owner, and the user's own line is the user's",
+          meaning: "an owner saved with a clock in it shows up as a stranger in People and Commitments",
+          saw: "\(unk) / \(mineBold)")
+    check(PromiseOwner.normalizeOwner("[105:10] Alex") == "Alex" && PromiseOwner.normalizeOwner("[1:02:03] **Alex**") == "Alex",
+          rule: "a timestamp of three digits of minutes copied with an owner name is dropped",
+          meaning: "meetings past 99 minutes would otherwise store the clock in the owner",
+          saw: PromiseOwner.normalizeOwner("[105:10] Alex"))
 }
 
 // MARK: the language of the meeting

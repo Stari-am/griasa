@@ -40,6 +40,17 @@ final class MeetingTemplateStore: ObservableObject {
         templates[i] = shipped
     }
 
+    /// Applies a change from the editor. A change that leaves the template as it was
+    /// (opening a template, saving it unchanged) does not mark it edited.
+    func edit(_ id: UUID, _ change: (inout MeetingTemplate) -> Void) {
+        guard let i = templates.firstIndex(where: { $0.id == id }) else { return }
+        var t = templates[i]
+        change(&t)
+        guard t != templates[i] else { return }
+        t.edited = true
+        templates[i] = t
+    }
+
     func add() -> UUID {
         let t = MeetingTemplate(id: UUID(), name: "New template", emoji: "📝", titleWords: [],
                                 minOthers: nil, maxOthers: nil, sinceLastTime: true,

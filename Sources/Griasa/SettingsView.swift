@@ -362,6 +362,7 @@ private struct AISettings: View {
     @ObservedObject private var templates = TemplateStore.shared
     @ObservedObject private var meetingTemplates = MeetingTemplateStore.shared
     @State private var editingMeetingTemplate: UUID?
+    @State private var deletingMeetingTemplate: UUID?
     @State private var editing: PromptPreset.ID?
     @State private var editingTemplate: DocTemplate.ID?
     @State private var promptsStatus = ""
@@ -579,11 +580,22 @@ private struct AISettings: View {
                             Button("Reset") { meetingTemplates.reset(t.id) }
                         }
                         if t.id != MeetingTemplate.generalID {
-                            Button(role: .destructive) { meetingTemplates.delete(t.id) } label: { Image(systemName: "trash") }
+                            Button(role: .destructive) { deletingMeetingTemplate = t.id } label: { Image(systemName: "trash") }
                         }
                     }
                 }
                 Button { editingMeetingTemplate = meetingTemplates.add() } label: { Label("Add template", systemImage: "plus") }
+            }
+            .confirmationDialog("Delete this template?",
+                                isPresented: Binding(get: { deletingMeetingTemplate != nil }, set: { if !$0 { deletingMeetingTemplate = nil } }),
+                                titleVisibility: .visible) {
+                Button("Delete", role: .destructive) {
+                    if let id = deletingMeetingTemplate { meetingTemplates.delete(id) }
+                    deletingMeetingTemplate = nil
+                }
+                Button("Cancel", role: .cancel) { deletingMeetingTemplate = nil }
+            } message: {
+                Text("\(deletingMeetingTemplate.flatMap { meetingTemplates.template(id: $0)?.name } ?? "This template") will be removed. This can't be undone.")
             }
             .sheet(item: Binding(
                 get: { editingMeetingTemplate.map { IdentifiedID(id: $0) } },
@@ -1440,24 +1452,25 @@ private struct MeetingTemplateEditor: View {
     @State private var words = ""
     @State private var minText = ""
     @State private var maxText = ""
-    @State private var loaded = false
     @State private var problem: String?
+    /// View-only identities so reordering keeps each row's text field in place.
+    @State private var blockIDs: [UUID] = []
 
     private var index: Int? { store.templates.firstIndex { $0.id == id } }
 
-    /// Applies a change and marks the template edited.
+    /// Applies a change; the store marks the template edited only when something changed.
     private func update(_ change: (inout MeetingTemplate) -> Void) {
-        guard let i = index else { return }
-        var t = store.templates[i]
-        change(&t)
-        t.edited = true
-        store.templates[i] = t
+        store.edit(id, change)
     }
 
     private func blockBinding(_ n: Int, _ keyPath: WritableKeyPath<MeetingTemplate.Block, String>) -> Binding<String> {
         Binding(
             get: { index.map { store.templates[$0].blocks.indices.contains(n) ? store.templates[$0].blocks[n][keyPath: keyPath] : "" } ?? "" },
             set: { new in
+                if keyPath == \.heading, new.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    problem = "A section needs a heading."
+                    return
+                }
                 if keyPath == \.heading, MeetingTemplate.isFrameHeading(new) {
                     problem = "\u{201C}\(new.trimmingCharacters(in: .whitespaces))\u{201D} is part of the fixed frame; pick another heading."
                     return
@@ -1476,29 +1489,30 @@ private struct MeetingTemplateEditor: View {
                     TextField("Title words (comma-separated)", text: $words)
                         .onChange(of: words) { _, v in
                             let list = v.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-                            if loaded { update { $0.titleWords = list } }
+                            update { $0.titleWords = list }
                         }
                     HStack {
                         TextField("Min other people", text: $minText)
                         TextField("Max other people", text: $maxText)
                     }
-                    .onChange(of: minText) { _, v in if loaded { update { $0.minOthers = Int(v.trimmingCharacters(in: .whitespaces)) } } }
-                    .onChange(of: maxText) { _, v in if loaded { update { $0.maxOthers = Int(v.trimmingCharacters(in: .whitespaces)) } } }
+                    .onChange(of: minText) { _, v in update { $0.minOthers = Int(v.trimmingCharacters(in: .whitespaces)) } }
+                    .onChange(of: maxText) { _, v in update { $0.maxOthers = Int(v.trimmingCharacters(in: .whitespaces)) } }
                     Toggle("Since last time", isOn: Binding(get: { t.sinceLastTime }, set: { v in update { $0.sinceLastTime = v } }))
                 }
                 Text("Sections").font(.headline)
                 if let problem { Text(problem).font(.caption).foregroundStyle(.red) }
                 ScrollView {
                     VStack(alignment: .leading, spacing: 8) {
-                        ForEach(t.blocks.indices, id: \.self) { n in
+                        ForEach(Array(blockIDs.enumerated()), id: \.element) { n, _ in
                             VStack(alignment: .leading, spacing: 4) {
                                 HStack {
                                     TextField("Heading", text: blockBinding(n, \.heading))
-                                    Button { update { $0.blocks.swapAt(n, n - 1) } } label: { Image(systemName: "arrow.up") }
+                                    Button { blockIDs.swapAt(n, n - 1); update { $0.blocks.swapAt(n, n - 1) } } label: { Image(systemName: "arrow.up") }
                                         .disabled(n == 0)
-                                    Button { update { $0.blocks.swapAt(n, n + 1) } } label: { Image(systemName: "arrow.down") }
+                                    Button { blockIDs.swapAt(n, n + 1); update { $0.blocks.swapAt(n, n + 1) } } label: { Image(systemName: "arrow.down") }
                                         .disabled(n == t.blocks.count - 1)
-                                    Button(role: .destructive) { update { $0.blocks.remove(at: n) } } label: { Image(systemName: "trash") }
+                                    Button(role: .destructive) { blockIDs.remove(at: n); update { $0.blocks.remove(at: n) } } label: { Image(systemName: "trash") }
+                                        .disabled(t.blocks.count <= 1)
                                 }
                                 TextField("Instruction", text: blockBinding(n, \.instruction), axis: .vertical)
                                     .lineLimit(2...5)
@@ -1507,7 +1521,7 @@ private struct MeetingTemplateEditor: View {
                     }
                 }
                 HStack {
-                    Button { update { $0.blocks.append(.init(heading: "New section", instruction: "What belongs here. \(MeetingTemplate.noInvention)")) } } label: {
+                    Button { blockIDs.append(UUID()); update { $0.blocks.append(.init(heading: "New section", instruction: "What belongs here. \(MeetingTemplate.noInvention)")) } } label: {
                         Label("Add section", systemImage: "plus")
                     }
                     Spacer()
@@ -1520,7 +1534,7 @@ private struct MeetingTemplateEditor: View {
                 words = t.titleWords.joined(separator: ", ")
                 minText = t.minOthers.map(String.init) ?? ""
                 maxText = t.maxOthers.map(String.init) ?? ""
-                DispatchQueue.main.async { loaded = true }
+                blockIDs = t.blocks.map { _ in UUID() }
             }
         } else {
             Text("This template no longer exists.").padding(40)

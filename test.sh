@@ -88,6 +88,7 @@ swiftc -O \
   Sources/Griasa/IngestHTTP.swift \
   Sources/Griasa/ConversationRetention.swift \
   Sources/Griasa/MeetingTemplates.swift \
+  Sources/Griasa/MeetingTemplateStore.swift \
   Sources/Griasa/SinceLastTime.swift \
   Sources/Griasa/NotesSplice.swift \
   Tests/StabilizerChecks.swift \

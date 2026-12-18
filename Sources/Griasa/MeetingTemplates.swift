@@ -64,9 +64,12 @@ struct MeetingTemplate: Identifiable, Codable, Equatable {
     static func merged(stored: [MeetingTemplate], shipped: [MeetingTemplate]) -> [MeetingTemplate] {
         var seen = Set<UUID>()
         var result: [MeetingTemplate] = []
+        // With duplicate ids in a damaged list, an edited copy wins over an unedited one.
+        var best: [UUID: MeetingTemplate] = [:]
+        for t in stored where best[t.id] == nil || (t.edited && best[t.id]?.edited == false) { best[t.id] = t }
         for s in shipped {
             guard seen.insert(s.id).inserted else { continue }
-            if let mine = stored.first(where: { $0.id == s.id }), mine.edited {
+            if let mine = best[s.id], mine.edited {
                 var kept = mine
                 kept.shipped = true
                 result.append(kept)
@@ -76,7 +79,7 @@ struct MeetingTemplate: Identifiable, Codable, Equatable {
         }
         if !seen.contains(generalID) { result.insert(general, at: 0); seen.insert(generalID) }
         for t in stored where seen.insert(t.id).inserted {
-            var custom = t
+            var custom = best[t.id] ?? t
             custom.shipped = false
             result.append(custom)
         }

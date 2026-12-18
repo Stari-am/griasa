@@ -50,6 +50,42 @@ do {
           rule: "frame headings are recognised, case-insensitively", meaning: "a block named Summary would break the notes structure", saw: "")
 }
 
+do {
+    let shipped = MeetingTemplate.shippedSet
+    var a = shipped[1]; a.edited = false; a.name = "stale"
+    var b = shipped[1]; b.edited = true; b.name = "mine"
+    let m = MeetingTemplate.merged(stored: [a, b], shipped: shipped)
+    check(m[1].name == "mine", rule: "with duplicate ids an edited copy wins over an unedited one",
+          meaning: "a damaged list must not throw away the user's edit", saw: m[1].name)
+    MainActor.assumeIsolated {
+        let suite = "griasa-checks-meeting-templates"
+        let d = UserDefaults(suiteName: suite)!
+        d.removePersistentDomain(forName: suite)
+        let store = MeetingTemplateStore(defaults: d)
+        let id = shipped[1].id
+        store.edit(id) { $0.titleWords = $0.titleWords; $0.minOthers = $0.minOthers; $0.name = $0.name }
+        check(store.template(id: id)?.edited == false, rule: "saving an unchanged template does not mark it edited",
+              meaning: "opening a template must not freeze it against updates", saw: "edited")
+        store.edit(id) { $0.blocks[0].instruction = "MINE" }
+        check(store.template(id: id)?.edited == true, rule: "a real change marks it edited", meaning: "edits must be kept on update", saw: "not edited")
+        check(MeetingTemplateStore(defaults: d).template(id: id)?.blocks[0].instruction == "MINE",
+              rule: "an edit survives a reload", meaning: "persistence", saw: "lost")
+        store.reset(id)
+        check(store.template(id: id) == shipped[1], rule: "reset restores the shipped wording and edited false",
+              meaning: "Reset must give back the shipped template", saw: "\(String(describing: store.template(id: id)?.edited))")
+        store.delete(MeetingTemplate.generalID)
+        check(store.template(id: MeetingTemplate.generalID) != nil, rule: "General can't be deleted", meaning: "General is the fallback", saw: "deleted")
+        let copy = store.duplicate(id)
+        let c = store.template(id: copy)
+        check(c != nil && c?.id != id && c?.shipped == false && c?.edited == true && c?.blocks == shipped[1].blocks,
+              rule: "duplicate yields a custom copy with a new id", meaning: "a copy must not be treated as the shipped one", saw: "\(String(describing: c?.shipped))")
+        let custom = store.add()
+        store.reset(custom)
+        check(store.template(id: custom)?.name == "New template", rule: "reset is a no-op for a custom template", meaning: "custom has nothing to reset to", saw: "changed")
+        d.removePersistentDomain(forName: suite)
+    }
+}
+
 let general = MeetingTemplate.general
 let gen = headings(general.sections(withSinceLastTime: false))
 check(gen.count == 3 && gen[0].hasPrefix("## Summary") && gen[1].hasPrefix("## Key points") && gen[2].hasPrefix("## Action items"),

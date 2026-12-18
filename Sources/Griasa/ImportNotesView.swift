@@ -120,7 +120,7 @@ struct ImportNotesView: View {
         // The same question a recording asks, with the calendar consulted for
         // the hour the meeting happened.
         ParticipantsPrompt.shared.ask(recording: date...date.addingTimeInterval(3600),
-                                     offersTemplate: false) { names, _ in
+                                     offersTemplate: false) { names, _, _ in
             MeetingImport.file(body: body, title: finalTitle, date: date, participants: names)
             notes = ""; title = ""; autoTitle = ""; source = ""; status = ""
             HubController.shared.close(.importNotes)

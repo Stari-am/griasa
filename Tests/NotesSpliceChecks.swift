@@ -69,5 +69,11 @@ let url = URL(fileURLWithPath: "/tmp/x/meeting-transcript.md")
 check(NotesSplice.previousVersionURL(besideNotes: url).path == "/tmp/x/meeting-transcript.previous.md",
       rule: "the previous version lives beside the notes", meaning: "one level of undo, easy to find", saw: NotesSplice.previousVersionURL(besideNotes: url).path)
 
+let marked = "## Summary\nS\n  <!-- griasa-template: not-a-uuid Odd -->\n<!-- griasa-template: 2FA425D6-5617-44C2-89E7-64242D91770A 1-1 -->\n"
+let unmarked = TemplateMarker.stripped(marked)
+check(unmarked == "## Summary\nS\n",
+      rule: "stripped removes every marker-shaped line and nothing else",
+      meaning: "previous notes handed to the model carry no hidden template line", saw: unmarked.debugDescription)
+
 return failures
 }

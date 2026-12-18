@@ -514,11 +514,11 @@ final class AppState: ObservableObject {
         // disabled or there's no provider to attribute with.
         let meetingDate = recordingWindow?.lowerBound ?? Date()
         if askParticipants, AIFormatter.isConfigured {
-            ParticipantsPrompt.shared.ask(recording: recordingWindow) { [weak self] names, template in
+            ParticipantsPrompt.shared.ask(recording: recordingWindow) { [weak self] names, template, confirmed in
                 ParticipantRoster.shared.remember(names)
                 self?.runMeetingPipeline(folder: folder, participants: names,
                                         notes: meetingNotes, autoStopNote: autoStopNote,
-                                        template: template,
+                                        template: template, confirmed: confirmed,
                                         seriesKey: ParticipantsPrompt.shared.seriesKey,
                                         meetingDate: meetingDate)
             }
@@ -527,21 +527,22 @@ final class AppState: ObservableObject {
             // and the template can be changed later in History.
             let pick = ParticipantsPrompt.calendarPick(for: recordingWindow)
             runMeetingPipeline(folder: folder, participants: [], notes: meetingNotes,
-                               autoStopNote: autoStopNote, template: pick.template,
+                               autoStopNote: autoStopNote, template: pick.template, confirmed: false,
                                seriesKey: pick.seriesKey, meetingDate: meetingDate)
         }
     }
 
     private func runMeetingPipeline(folder: URL, participants: [String], notes: [LiveNote],
                                     autoStopNote: String? = nil, template: MeetingTemplate,
-                                    seriesKey: String?, meetingDate: Date) {
+                                    confirmed: Bool, seriesKey: String?, meetingDate: Date) {
         isProcessingRecording = true
         let locales = localeList
         let vocabulary = vocabularyList
         let myName = ParticipantRoster.shared.myName
-        // The choice for this series is remembered whether the user made it or
-        // the auto-pick did; the latest one wins next time.
-        if let seriesKey { MeetingTemplateStore.shared.remember(template.id, forSeries: seriesKey) }
+        // Only a template the user confirmed (Transcribe on the post-call screen)
+        // is remembered for the series. Remembering an auto-pick would shadow
+        // title matching for good and call a choice nobody made "same as last time".
+        if confirmed, let seriesKey { MeetingTemplateStore.shared.remember(template.id, forSeries: seriesKey) }
         let newEntryID = UUID()
         let previous = Self.sinceLastTimeInput(template: template, meetingDate: meetingDate,
                                                seriesKey: seriesKey, participants: participants,
@@ -649,17 +650,17 @@ final class AppState: ObservableObject {
             // the recording started, and the newest file in it is roughly when
             // it stopped. Worth the guess — this is the case where the user has
             // had time to forget who was on the call.
-            ParticipantsPrompt.shared.ask(recording: window) { [weak self] names, template in
+            ParticipantsPrompt.shared.ask(recording: window) { [weak self] names, template, confirmed in
                 ParticipantRoster.shared.remember(names)
                 self?.runMeetingPipeline(folder: folder, participants: names, notes: [],
-                                        template: template,
+                                        template: template, confirmed: confirmed,
                                         seriesKey: ParticipantsPrompt.shared.seriesKey,
                                         meetingDate: meetingDate)
             }
         } else {
             let pick = ParticipantsPrompt.calendarPick(for: window)
             runMeetingPipeline(folder: folder, participants: [], notes: [], template: pick.template,
-                               seriesKey: pick.seriesKey, meetingDate: meetingDate)
+                               confirmed: false, seriesKey: pick.seriesKey, meetingDate: meetingDate)
         }
     }
 
@@ -687,18 +688,20 @@ final class AppState: ObservableObject {
             guard entry.kind == .meeting, let path = entry.filePath else { return nil }
             let entryFolder = URL(fileURLWithPath: path).deletingLastPathComponent().standardizedFileURL.path
             guard entryFolder != thisFolder else { return nil }
-            let notes = NotesSplice.notesPart(of: entry.text)
-                .components(separatedBy: "\n")
-                .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("<!-- griasa-template:") }
-                .joined(separator: "\n")
+            // Notes stay empty here: choosing the previous meeting does not read
+            // them, so only the chosen entry's are worked out below.
             return PastMeetingRef(id: entry.id, date: entry.date, seriesKey: entry.seriesKey,
-                                  people: people(entry.participants ?? []), notes: notes)
+                                  people: people(entry.participants ?? []), notes: "")
         }
-        guard let previous = SinceLastTime.previous(before: meetingDate, seriesKey: seriesKey,
+        guard var previous = SinceLastTime.previous(before: meetingDate, seriesKey: seriesKey,
                                                     people: people(participants),
-                                                    among: refs, excluding: id) else { return nil }
+                                                    among: refs, excluding: id),
+              let entry = HistoryStore.shared.entries.first(where: { $0.id == previous.id })
+        else { return nil }
+        previous.notes = TemplateMarker.stripped(NotesSplice.notesPart(of: entry.text))
         let open = CommitmentStore.shared.commitments.filter { $0.sourceEntryID == previous.id && !$0.done }
-        let decisions = DecisionStore.shared.decisions.filter { $0.sourceEntryID == previous.id && !$0.reversed }
+        // All of its decisions: which call for action is the model's call.
+        let decisions = DecisionStore.shared.decisions.filter { $0.sourceEntryID == previous.id }
         return SinceLastTime.input(previous: previous, openPromises: open, decisions: decisions)
     }
 

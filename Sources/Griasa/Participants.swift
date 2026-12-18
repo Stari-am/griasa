@@ -75,7 +75,7 @@ final class ParticipantRoster: ObservableObject {
 @MainActor
 final class ParticipantsPrompt {
     static let shared = ParticipantsPrompt()
-    private var completion: (([String], MeetingTemplate) -> Void)?
+    private var completion: (([String], MeetingTemplate, Bool) -> Void)?
 
     /// Names already ticked when the question appears, and the event they came
     /// from. Worked out once, when the question is asked, rather than in the
@@ -95,7 +95,7 @@ final class ParticipantsPrompt {
     private(set) var seriesKey: String?
 
     func ask(recording window: ClosedRange<Date>?, offersTemplate: Bool = true,
-             completion: @escaping ([String], MeetingTemplate) -> Void) {
+             completion: @escaping ([String], MeetingTemplate, Bool) -> Void) {
         self.completion = completion
         self.offersTemplate = offersTemplate
         preselected = []
@@ -144,14 +144,16 @@ final class ParticipantsPrompt {
                                  seriesMemory: store.seriesMemory, templates: store.templates)
     }
 
-    func finish(_ names: [String], template: MeetingTemplate) {
+    /// `confirmed` is true only for Transcribe: pressing it confirms the template
+    /// shown, so only then is it remembered for the series.
+    func finish(_ names: [String], template: MeetingTemplate, confirmed: Bool) {
         HubController.shared.close(.participants)
         let done = completion
         completion = nil
-        done?(names, template)
+        done?(names, template, confirmed)
     }
 
-    func skip() { finish([], template: pickedTemplate) }
+    func skip() { finish([], template: pickedTemplate, confirmed: false) }
 
     /// The line under the picker saying why this template was chosen.
     static func caption(for reason: TemplatePick.Reason) -> String? {
@@ -166,7 +168,8 @@ final class ParticipantsPrompt {
 
 struct WhoIsWhoView: View {
     @ObservedObject var roster: ParticipantRoster
-    let onDone: ([String], MeetingTemplate) -> Void
+    /// Names, template, and whether Transcribe (not Skip) was pressed.
+    let onDone: ([String], MeetingTemplate, Bool) -> Void
 
     @ObservedObject private var templates = MeetingTemplateStore.shared
     @State private var selected: Set<String> = []
@@ -257,13 +260,13 @@ struct WhoIsWhoView: View {
             }
             Divider()
             HStack {
-                Button("Skip") { onDone([], chosenTemplate) }
+                Button("Skip") { onDone([], chosenTemplate, false) }
                 Spacer()
                 Button("Transcribe") {
                     let mine = roster.myName.trimmingCharacters(in: .whitespaces)
                     var all = Array(selected)
                     if !mine.isEmpty { all.insert(mine, at: 0) }
-                    onDone(all, chosenTemplate)
+                    onDone(all, chosenTemplate, true)
                 }
                 .keyboardShortcut(.defaultAction)
             }

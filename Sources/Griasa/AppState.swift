@@ -671,7 +671,8 @@ final class AppState: ObservableObject {
     /// file): imported notes, phone memos and this recording folder's own
     /// earlier entries are left out. Names on both sides go through the People
     /// lookup first, so "Anna" and "Anna Petrova" are one person.
-    private static func sinceLastTimeInput(template: MeetingTemplate, meetingDate: Date,
+    /// Also used by History when a finished meeting is rebuilt.
+    static func sinceLastTimeInput(template: MeetingTemplate, meetingDate: Date,
                                            seriesKey: String?, participants: [String],
                                            myName: String, excluding id: UUID,
                                            folder: URL) -> String? {

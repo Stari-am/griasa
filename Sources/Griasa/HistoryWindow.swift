@@ -139,6 +139,7 @@ struct HistoryView: View {
 private struct DetailPane: View {
     @EnvironmentObject var store: HistoryStore
     @ObservedObject private var projects = ProjectStore.shared
+    @ObservedObject private var templates = MeetingTemplateStore.shared
     let entry: HistoryEntry
     @State private var aiStatus = ""
 
@@ -181,7 +182,8 @@ private struct DetailPane: View {
                 // Rendered, not raw: the app writes Markdown, so showing "##"
                 // to the person reading their own meeting notes is a leak of
                 // the format. Copy and Export still hand over the source.
-                MarkdownText(text: entry.text)
+                // The template marker is an HTML comment for the app, not the reader.
+                MarkdownText(text: TemplateMarker.stripped(entry.text))
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -255,6 +257,18 @@ private struct DetailPane: View {
                 .buttonStyle(.borderedProminent)
                 .controlSize(needsSummary ? .large : .regular)
             }
+            if entry.kind == .meeting, let path = entry.filePath {
+                templateMenu(path: path)
+                if FileManager.default.fileExists(atPath: NotesSplice.previousVersionURL(
+                    besideNotes: URL(fileURLWithPath: path)).path) {
+                    Button {
+                        run { await store.restorePreviousVersion(entry) }
+                    } label: {
+                        Label("Restore previous version", systemImage: "arrow.uturn.backward")
+                    }
+                    .help("Put back the notes this meeting had before the last rebuild. Restoring again flips back.")
+                }
+            }
             if canFindCommitments {
                 Button {
                     run { await store.collectCommitments(entry) }
@@ -277,6 +291,36 @@ private struct DetailPane: View {
         }
         .disabled(isWorking)
         .padding(.top, 2)
+    }
+
+    /// The template the notes were made with; picking another rebuilds the
+    /// notes above the transcript with it. A deleted template keeps its stored
+    /// name, and the menu then starts from General.
+    private func templateMenu(path: String) -> some View {
+        let current = templates.template(id: entry.templateID ?? MeetingTemplate.generalID)
+        let checked = current?.id ?? MeetingTemplate.generalID
+        let label = current.map { "\($0.emoji) \($0.name)" }
+            ?? "\(entry.templateName ?? "Template") (deleted)"
+        let hasRaw = MeetingTranscriber.hasRawTranscript(besideNotes: path)
+        return Menu {
+            ForEach(templates.templates) { template in
+                Button {
+                    run { await store.reprocessMeeting(entry, template: template) }
+                } label: {
+                    if template.id == checked {
+                        Label("\(template.emoji) \(template.name)", systemImage: "checkmark")
+                    } else {
+                        Text("\(template.emoji) \(template.name)")
+                    }
+                }
+            }
+        } label: {
+            Text(label).lineLimit(1)
+        }
+        .fixedSize()
+        .disabled(!hasRaw)
+        .help(hasRaw ? "Rebuild these notes with another template. The transcript stays as it is."
+                     : MeetingTranscriber.rawMissingReason)
     }
 
     /// Follow-up drafts for the mail app: everyone, or one person's promises.

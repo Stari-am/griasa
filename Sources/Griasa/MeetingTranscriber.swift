@@ -96,7 +96,7 @@ enum MeetingTranscriber {
         guard let raw = try? String(contentsOf: rawURL, encoding: .utf8),
               !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw NSError(domain: "Griasa", code: 11, userInfo: [
-                NSLocalizedDescriptionKey: "The raw transcript for this meeting isn't on disk anymore, so it can't be re-summarized."
+                NSLocalizedDescriptionKey: rawMissingReason
             ])
         }
         let current = try? String(contentsOf: transcriptFile, encoding: .utf8)
@@ -119,6 +119,15 @@ enum MeetingTranscriber {
         }
         try output.write(to: transcriptFile, atomically: true, encoding: .utf8)
         return output
+    }
+
+    /// Why a meeting whose `transcript-raw.txt` is gone cannot be rebuilt.
+    static let rawMissingReason = "The raw transcript for this meeting isn't on disk anymore, so it can't be re-summarized."
+
+    /// Whether `transcript-raw.txt` is still beside the notes (existence only, nothing read).
+    static func hasRawTranscript(besideNotes path: String) -> Bool {
+        FileManager.default.fileExists(atPath: URL(fileURLWithPath: path).deletingLastPathComponent()
+            .appendingPathComponent("transcript-raw.txt").path)
     }
 
     /// The raw dialogue saved beside a meeting's notes file, if it is still there.

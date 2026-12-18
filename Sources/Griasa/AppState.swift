@@ -512,31 +512,49 @@ final class AppState: ObservableObject {
 
         // Ask who was on the call, so the AI can name the speakers — unless
         // disabled or there's no provider to attribute with.
+        let meetingDate = recordingWindow?.lowerBound ?? Date()
         if askParticipants, AIFormatter.isConfigured {
-            ParticipantsPrompt.shared.ask(recording: recordingWindow) { [weak self] names in
+            ParticipantsPrompt.shared.ask(recording: recordingWindow) { [weak self] names, template in
                 ParticipantRoster.shared.remember(names)
                 self?.runMeetingPipeline(folder: folder, participants: names,
-                                        notes: meetingNotes, autoStopNote: autoStopNote)
+                                        notes: meetingNotes, autoStopNote: autoStopNote,
+                                        template: template,
+                                        seriesKey: ParticipantsPrompt.shared.seriesKey,
+                                        meetingDate: meetingDate)
             }
         } else {
+            // No question, so no screen to choose on: the calendar alone picks,
+            // and the template can be changed later in History.
+            let pick = ParticipantsPrompt.calendarPick(for: recordingWindow)
             runMeetingPipeline(folder: folder, participants: [], notes: meetingNotes,
-                               autoStopNote: autoStopNote)
+                               autoStopNote: autoStopNote, template: pick.template,
+                               seriesKey: pick.seriesKey, meetingDate: meetingDate)
         }
     }
 
     private func runMeetingPipeline(folder: URL, participants: [String], notes: [LiveNote],
-                                    autoStopNote: String? = nil) {
+                                    autoStopNote: String? = nil, template: MeetingTemplate,
+                                    seriesKey: String?, meetingDate: Date) {
         isProcessingRecording = true
         let locales = localeList
         let vocabulary = vocabularyList
         let myName = ParticipantRoster.shared.myName
+        // The choice for this series is remembered whether the user made it or
+        // the auto-pick did; the latest one wins next time.
+        if let seriesKey { MeetingTemplateStore.shared.remember(template.id, forSeries: seriesKey) }
+        let newEntryID = UUID()
+        let previous = Self.sinceLastTimeInput(template: template, meetingDate: meetingDate,
+                                               seriesKey: seriesKey, participants: participants,
+                                               myName: myName, excluding: newEntryID, folder: folder)
         Task.detached(priority: .userInitiated) {
             let url = await MeetingTranscriber.process(folder: folder,
                                                        localeIdentifiers: locales,
                                                        vocabulary: vocabulary,
                                                        participants: participants,
                                                        myName: myName,
-                                                       notes: notes)
+                                                       notes: notes,
+                                                       template: template,
+                                                       previous: previous)
             await MainActor.run {
                 let state = AppState.shared
                 state.isProcessingRecording = false
@@ -553,7 +571,9 @@ final class AppState: ObservableObject {
                         let title = MeetingTranscriber.title(fromMarkdown: text)
                         let entryID = HistoryStore.shared.add(
                             kind: .meeting, title: title, text: text, filePath: url.path,
-                            participants: participants.isEmpty ? nil : participants)
+                            participants: participants.isEmpty ? nil : participants,
+                            id: newEntryID, templateID: template.id, templateName: template.name,
+                            seriesKey: seriesKey)
                         // No model yet, or the summary fell back to the raw transcript:
                         // summarize it when the local model is ready.
                         // Local provider only: a cloud user's raw fallback is a
@@ -622,18 +642,64 @@ final class AppState: ObservableObject {
             lastError = "That folder has no recording audio (microphone.caf / system-audio.caf)."
             return
         }
+        let window = Self.window(of: folder)
+        let meetingDate = window?.lowerBound ?? Date()
         if askParticipants, AIFormatter.isConfigured {
             // Re-processing a folder recorded earlier: its name is the moment
             // the recording started, and the newest file in it is roughly when
             // it stopped. Worth the guess — this is the case where the user has
             // had time to forget who was on the call.
-            ParticipantsPrompt.shared.ask(recording: Self.window(of: folder)) { [weak self] names in
+            ParticipantsPrompt.shared.ask(recording: window) { [weak self] names, template in
                 ParticipantRoster.shared.remember(names)
-                self?.runMeetingPipeline(folder: folder, participants: names, notes: [])
+                self?.runMeetingPipeline(folder: folder, participants: names, notes: [],
+                                        template: template,
+                                        seriesKey: ParticipantsPrompt.shared.seriesKey,
+                                        meetingDate: meetingDate)
             }
         } else {
-            runMeetingPipeline(folder: folder, participants: [], notes: [])
+            let pick = ParticipantsPrompt.calendarPick(for: window)
+            runMeetingPipeline(folder: folder, participants: [], notes: [], template: pick.template,
+                               seriesKey: pick.seriesKey, meetingDate: meetingDate)
         }
+    }
+
+    /// The previous-meeting input for "Since last time"; nil when the template
+    /// has the block off or no earlier meeting qualifies.
+    ///
+    /// Candidates are recorded meetings only (a meeting entry with a transcript
+    /// file): imported notes, phone memos and this recording folder's own
+    /// earlier entries are left out. Names on both sides go through the People
+    /// lookup first, so "Anna" and "Anna Petrova" are one person.
+    private static func sinceLastTimeInput(template: MeetingTemplate, meetingDate: Date,
+                                           seriesKey: String?, participants: [String],
+                                           myName: String, excluding id: UUID,
+                                           folder: URL) -> String? {
+        guard template.sinceLastTime else { return nil }
+        let roster = PersonStore.shared.candidates
+        func people(_ names: [String]) -> Set<String> {
+            let canonical = names.map { name in
+                PersonIdentity.resolve(name: name, email: nil, among: roster)?.name ?? name
+            }
+            return SinceLastTime.people(canonical, myName: myName)
+        }
+        let thisFolder = folder.standardizedFileURL.path
+        let refs: [PastMeetingRef] = HistoryStore.shared.entries.compactMap { entry in
+            guard entry.kind == .meeting, let path = entry.filePath else { return nil }
+            let entryFolder = URL(fileURLWithPath: path).deletingLastPathComponent().standardizedFileURL.path
+            guard entryFolder != thisFolder else { return nil }
+            let notes = NotesSplice.notesPart(of: entry.text)
+                .components(separatedBy: "\n")
+                .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("<!-- griasa-template:") }
+                .joined(separator: "\n")
+            return PastMeetingRef(id: entry.id, date: entry.date, seriesKey: entry.seriesKey,
+                                  people: people(entry.participants ?? []), notes: notes)
+        }
+        guard let previous = SinceLastTime.previous(before: meetingDate, seriesKey: seriesKey,
+                                                    people: people(participants),
+                                                    among: refs, excluding: id) else { return nil }
+        let open = CommitmentStore.shared.commitments.filter { $0.sourceEntryID == previous.id && !$0.done }
+        let decisions = DecisionStore.shared.decisions.filter { $0.sourceEntryID == previous.id && !$0.reversed }
+        return SinceLastTime.input(previous: previous, openPromises: open, decisions: decisions)
     }
 
     func openRecordingsFolder() {

@@ -40,6 +40,12 @@ struct HistoryEntry: Identifiable, Codable, Equatable {
     /// For meetings: who was on the call (drives the People pages). Optional
     /// so history saved before this field existed still decodes.
     var participants: [String]?
+    /// For meetings: the template the notes were built with, its name at the
+    /// time (shown if the template is later deleted), and the recurring
+    /// calendar series it belonged to. Optional so older history decodes.
+    var templateID: UUID?
+    var templateName: String?
+    var seriesKey: String?
 
     /// One-line preview for the sidebar. Skips Markdown headings and strips
     /// inline markers, because every meeting's first line is "## Summary" and a
@@ -88,11 +94,13 @@ final class HistoryStore: ObservableObject {
     @discardableResult
     func add(kind: HistoryEntry.Kind, title: String, text: String, filePath: String? = nil,
              projectID: UUID? = nil, participants: [String]? = nil, date: Date = Date(),
-             deferSave: Bool = false) -> UUID? {
+             deferSave: Bool = false, id: UUID = UUID(), templateID: UUID? = nil,
+             templateName: String? = nil, seriesKey: String? = nil) -> UUID? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
-        var entry = HistoryEntry(kind: kind, title: title, text: trimmed, filePath: filePath,
-                                 participants: participants)
+        var entry = HistoryEntry(id: id, kind: kind, title: title, text: trimmed, filePath: filePath,
+                                 participants: participants, templateID: templateID,
+                                 templateName: templateName, seriesKey: seriesKey)
         entry.date = date
         // Newest first, which every reader assumes. Something recorded now goes
         // on top as before; notes imported from an older meeting go where that

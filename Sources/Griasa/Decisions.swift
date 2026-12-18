@@ -61,9 +61,10 @@ final class DecisionStore: ObservableObject {
     func replace(forEntry id: UUID, with incoming: [Decision]) -> Int {
         let plan = DecisionReplacement.plan(existing: decisions, entryID: id, incoming: incoming)
         decisions.removeAll { plan.remove.contains($0.id) }
-        decisions.insert(contentsOf: plan.add, at: 0)
-        if !plan.remove.isEmpty || !plan.add.isEmpty { save() }
-        return plan.add.count
+        let add = DecisionReplacement.withoutDuplicates(plan.add, against: decisions)
+        decisions.insert(contentsOf: add, at: 0)
+        if !plan.remove.isEmpty || !add.isEmpty { save() }
+        return add.count
     }
 
     func delete(_ decision: Decision) {
@@ -139,7 +140,9 @@ enum DecisionExtractor {
             participants: participants, myName: myName,
             sourceTitle: sourceTitle, sourceEntryID: sourceEntryID, meetingDate: meetingDate,
             requireLocal: requireLocal) else { return 0 }
-        if replacingEntry, let entryID = sourceEntryID {
+        if replacingEntry {
+            guard let entryID = sourceEntryID,
+                  DecisionReplacement.shouldReplace(requests: found.requests, unreadable: found.unreadable) else { return 0 }
             return await MainActor.run { DecisionStore.shared.replace(forEntry: entryID, with: found.decisions) }
         }
         guard !found.decisions.isEmpty else { return 0 }

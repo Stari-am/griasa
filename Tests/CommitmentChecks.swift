@@ -154,6 +154,18 @@ do {
           saw: "\(again.add.map(\.text))")
     check(!untouched.isTouched && isDone.isTouched && reviewed.isTouched && suggested.isTouched && reassigned.isTouched,
           rule: "isTouched is done, reviewed, closure suggested or edited", meaning: "it decides what a rebuild may remove", saw: "")
+    check(!PromiseReplacement.shouldReplace(requests: 1, unreadable: 1)
+          && !PromiseReplacement.shouldReplace(requests: 0, unreadable: 0)
+          && PromiseReplacement.shouldReplace(requests: 1, unreadable: 0),
+          rule: "a rebuild replaces only after a clean, readable extraction",
+          meaning: "an unreadable reply looks like 'no promises' and must not wipe the old ones", saw: "")
+    var openOther = p("Send the deck", other)
+    let dupes = PromiseReplacement.withoutOpenDuplicates([p("send the deck.", entry), p("New one", entry)], against: [openOther])
+    openOther.done = true
+    let closedOther = PromiseReplacement.withoutOpenDuplicates([p("Send the deck", entry)], against: [openOther])
+    check(dupes.map(\.text) == ["New one"] && closedOther.count == 1,
+          rule: "a rebuild adds nothing that a fresh extraction would refuse",
+          meaning: "an open promise with the same text elsewhere is a duplicate; a closed one is not", saw: "\(dupes.map(\.text))")
     let old = #"[{"text":"x","owner":"A","isMine":true,"sourceTitle":"t"}]"#
     let oldItem = (try? decoder.decode([Commitment].self, from: Data(old.utf8)))?.first
     check(oldItem?.edited == false, rule: "a promise saved before the edited flag decodes as not edited",

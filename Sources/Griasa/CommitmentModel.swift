@@ -140,6 +140,18 @@ enum PromiseReplacement {
             .replacingOccurrences(of: ".", with: "")
     }
 
+    /// Whether an extraction may replace anything: it must have asked the model
+    /// at least once and been able to read every reply. A reply that could not
+    /// be read looks the same as "no promises" and must not wipe the old ones.
+    static func shouldReplace(requests: Int, unreadable: Int) -> Bool { requests > 0 && unreadable == 0 }
+
+    /// Drops incoming promises that `CommitmentStore.add` would refuse: the same
+    /// text as a still-open promise already on the list (any meeting).
+    static func withoutOpenDuplicates(_ incoming: [Commitment], against remaining: [Commitment]) -> [Commitment] {
+        var open = Set(remaining.filter { !$0.done }.map { normalized($0.text) })
+        return incoming.filter { open.insert(normalized($0.text)).inserted }
+    }
+
     static func plan(existing: [Commitment], entryID: UUID, incoming: [Commitment])
         -> (remove: Set<UUID>, add: [Commitment]) {
         let mine = existing.filter { $0.sourceEntryID == entryID }

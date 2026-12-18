@@ -76,7 +76,7 @@ struct Decision: Identifiable, Codable, Equatable {
     }
 
     /// Something the user did with this decision, so a rebuild must leave it alone.
-    var isTouched: Bool { reversed || revisitDate != nil || edited }
+    var isTouched: Bool { edited }
 
     /// Whether this is due to be looked at again on `day` or before it.
     func needsRevisit(on day: Date, calendar: Calendar = .current) -> Bool {
@@ -87,6 +87,18 @@ struct Decision: Identifiable, Codable, Equatable {
 
 /// What a rebuild of a meeting's notes does to its decisions; see `PromiseReplacement`.
 enum DecisionReplacement {
+    static func shouldReplace(requests: Int, unreadable: Int) -> Bool {
+        PromiseReplacement.shouldReplace(requests: requests, unreadable: unreadable)
+    }
+
+    /// Drops incoming decisions that `DecisionStore.add` would refuse.
+    static func withoutDuplicates(_ incoming: [Decision], against remaining: [Decision]) -> [Decision] {
+        var kept = remaining
+        var out: [Decision] = []
+        for item in incoming where !DecisionRules.isDuplicate(item, of: kept) { out.append(item); kept.append(item) }
+        return out
+    }
+
     static func plan(existing: [Decision], entryID: UUID, incoming: [Decision])
         -> (remove: Set<UUID>, add: [Decision]) {
         let mine = existing.filter { $0.sourceEntryID == entryID }

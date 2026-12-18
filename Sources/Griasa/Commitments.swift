@@ -150,9 +150,10 @@ final class CommitmentStore: ObservableObject {
     func replace(forEntry id: UUID, with incoming: [Commitment]) -> Int {
         let plan = PromiseReplacement.plan(existing: commitments, entryID: id, incoming: incoming)
         commitments.removeAll { plan.remove.contains($0.id) }
-        commitments.insert(contentsOf: plan.add, at: 0)
-        if !plan.remove.isEmpty || !plan.add.isEmpty { save() }
-        return plan.add.count
+        let add = PromiseReplacement.withoutOpenDuplicates(plan.add, against: commitments)
+        commitments.insert(contentsOf: add, at: 0)
+        if !plan.remove.isEmpty || !add.isEmpty { save() }
+        return add.count
     }
 
     static func normalize(_ text: String) -> String {
@@ -283,8 +284,13 @@ enum CommitmentExtractor {
             markdown: markdown, rawTranscript: raw ?? entryPath.flatMap(MeetingTranscriber.rawTranscript(besideNotes:)),
             participants: participants, myName: myName, sourceTitle: sourceTitle,
             sourceEntryID: sourceEntryID, meetingDate: meetingDate, requireLocal: requireLocal,
-            promises: found.commitments.map(\.text), replacingEntry: replacingEntry)
-        if replacingEntry, let entryID = sourceEntryID {
+            promises: found.commitments.map(\.text),
+            replacingEntry: replacingEntry
+                && PromiseReplacement.shouldReplace(requests: found.requests, unreadable: found.unreadable))
+        if replacingEntry {
+            // Only a clean, non-empty-handed run may replace; otherwise leave the store alone.
+            guard let entryID = sourceEntryID,
+                  PromiseReplacement.shouldReplace(requests: found.requests, unreadable: found.unreadable) else { return 0 }
             return await MainActor.run {
                 withAnimation(.snappy) { CommitmentStore.shared.replace(forEntry: entryID, with: found.commitments) }
             }

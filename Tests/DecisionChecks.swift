@@ -158,13 +158,14 @@ do {
     let entry = UUID(), other = UUID()
     func d(_ text: String, _ e: UUID?) -> Decision { Decision(text: text, sourceTitle: "M", sourceEntryID: e) }
     let untouched = d("Use Postgres", entry)
-    var reversed = d("Ship in April", entry); reversed.reversed = true
-    var revisit = d("Keep the old API", entry); revisit.revisitDate = Date()
+    var reversed = d("Ship in April", entry); reversed.reversed = true; reversed.edited = true
+    var revisit = d("Keep the old API", entry); revisit.revisitDate = Date(); revisit.edited = true
+    var modelSet = d("Model dated", entry); modelSet.revisitDate = Date(); modelSet.reversed = true
     var edited = d("Hire two", entry); edited.edited = true
     let foreign = d("Use Postgres", other)
-    let existing = [untouched, reversed, revisit, edited, foreign]
+    let existing = [untouched, reversed, revisit, edited, foreign, modelSet]
     let plan = DecisionReplacement.plan(existing: existing, entryID: entry, incoming: [d("Go with Redis", entry)])
-    check(plan.remove == [untouched.id],
+    check(plan.remove == [untouched.id, modelSet.id].reduce(into: Set<UUID>()) { $0.insert($1) },
           rule: "only untouched decisions of the rebuilt meeting are removed",
           meaning: "reversed, revisit-dated and edited decisions are the user's work; other meetings are untouched",
           saw: "\(plan.remove.count) removed")
@@ -175,7 +176,14 @@ do {
           rule: "an incoming decision matching a kept one of the same meeting is not added",
           meaning: "a decision the user reversed must not come back", saw: "\(again.add.map(\.text))")
     check(!untouched.isTouched && reversed.isTouched && revisit.isTouched && edited.isTouched,
-          rule: "isTouched is reversed, revisit date or edited", meaning: "it decides what a rebuild may remove", saw: "")
+          rule: "isTouched is the edited flag alone; model-set dates and reversals do not count", meaning: "it decides what a rebuild may remove", saw: "")
+    check(!modelSet.isTouched, rule: "a decision with a model-set revisit date and no edit is replaced",
+          meaning: "else rebuilds keep stale model output", saw: "")
+    check(!DecisionReplacement.shouldReplace(requests: 2, unreadable: 1) && !DecisionReplacement.shouldReplace(requests: 0, unreadable: 0)
+          && DecisionReplacement.shouldReplace(requests: 1, unreadable: 0),
+          rule: "decisions replace only after a clean extraction", meaning: "an unreadable reply must not wipe them", saw: "")
+    check(DecisionReplacement.withoutDuplicates([d("Use Redis", entry), d("use redis", entry)], against: [d("Hire", entry)]).count == 1,
+          rule: "a rebuild adds no decision that add would refuse", meaning: "no copies", saw: "")
     let old = #"[{"text":"x"}]"#
     let oldItem = (try? JSONDecoder().decode([Decision].self, from: Data(old.utf8)))?.first
     check(oldItem?.edited == false, rule: "a decision saved before the edited flag decodes as not edited",

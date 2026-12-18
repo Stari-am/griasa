@@ -378,9 +378,9 @@ Meeting notes follow a template. Thirteen ship (General is the notes as before; 
 
 A template can add **Since last time**: what happened to the previous meeting's open promises, decisions and open questions, marked done / moved / not raised with a quote from this meeting. The previous meeting is the last one in the same recurring calendar series, else the last one with exactly the same people within 60 days, else no block.
 
-In History, the template menu rebuilds only the notes with another template; the transcript is kept. **Restore previous version** brings back the notes you had (one level). Promises you already closed or edited stay; untouched ones are replaced. Edit, add, duplicate and reset templates in Settings → AI & Actions → Meeting templates.
+In History, the template menu rebuilds only the notes with another template; the transcript is kept. Picking a template there also remembers it for that recurring series. **Restore previous version** brings back the notes you had (one level). Promises you already closed or edited stay; untouched ones are replaced. Edit, add, duplicate and reset templates in Settings → AI & Actions → Meeting templates.
 
-Limits: meetings recorded before this version link to a previous meeting by the same people only, not by series; the previous version is one level deep; imported notes and chats keep the General notes.
+Limits: meetings recorded before this version are matched as a previous meeting by the same people only (rebuilding one in History looks up its calendar series); a meeting counts as earlier by when its notes were saved, not when the recording started; the previous version is one level deep; imported notes and chats keep the General notes.
 
 ### Meeting recording + AI transcription
 - Menu bar → **Start Recording** (or enable *Start recording when Griasa launches* in Settings for always-on capture).

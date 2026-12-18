@@ -12,16 +12,18 @@ time" or two people. With that question switched off, Griasa picks from the
 calendar alone. Pressing Transcribe also remembers the choice for that
 recurring meeting.
 
-**Since last time.** When the template asks for it, the notes open with what
-happened to the previous meeting's open promises, decisions and open
-questions: done, moved or not raised, with a quote from this meeting for done
-and moved. The previous meeting is the last one in the same recurring calendar
+**Since last time.** When the template asks for it, after the Summary, the
+notes say what happened to the previous meeting's open promises, decisions and
+open questions: done, moved or not raised, with a quote from this meeting for
+done and moved. The previous meeting is the last one in the same recurring calendar
 series, otherwise the last one with exactly the same people in the past 60
-days. If there is none, the block is left out.
+days. If there is none, the block is left out. A meeting counts as earlier by
+when its notes were saved, not when the recording started.
 
 **Change the template afterwards.** In History, the template menu on a meeting
 rebuilds only the notes with another template; the transcript stays as it is.
-The previous version is kept and Restore previous version brings it back (one
+Picking a template there also remembers it for that recurring meeting. The
+previous version is kept and Restore previous version brings it back (one
 level). Promises you already closed or edited stay; the ones you hadn't
 touched are replaced. Edit, add, duplicate and reset templates in Settings →
 AI & Actions → Meeting templates.

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.30 — 2026-12-18
 
 **Meeting templates.** Your notes now follow a template. Thirteen ship with
 Griasa: General (the notes you had before), 1-1, Interview, Team status sync,

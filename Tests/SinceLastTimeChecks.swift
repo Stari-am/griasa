@@ -99,5 +99,20 @@ check(SinceLastTime.input(previous: ref(7, notes: ""), openPromises: [], decisio
 check(out2.contains("previous meeting on"), rule: "the block says it is from the previous meeting and its date",
       meaning: "The model must not read old items as today's", saw: "\(out2.prefix(120))")
 
+// Series given but empty: fall back to the people rule
+check(SinceLastTime.previous(before: now, seriesKey: "s|new", people: ["a", "b"], among: [p1, p2])?.id == p2.id,
+      rule: "a series with no earlier meeting falls back to the same people",
+      meaning: "The first recorded occurrence still has a previous meeting", saw: "no match")
+check(SinceLastTime.previous(before: now, seriesKey: "s|new", people: ["z"], among: [p1, p2]) == nil,
+      rule: "a series with no earlier meeting and no people match finds nothing",
+      meaning: "No link is better than a wrong one", saw: "matched")
+
+let multi = Commitment(text: "Send\nthe deck", owner: "Ilya", isMine: false, sourceTitle: "W", sourceQuote: "I will\n\nsend it")
+let out3 = SinceLastTime.input(previous: ref(7, notes: ""), openPromises: [multi],
+                               decisions: [Decision(text: "Ship\nFriday", quote: "ok\nship", sourceTitle: "W")]) ?? ""
+check(out3.components(separatedBy: "\n").filter { $0.hasPrefix("- ") }.count == 2 && out3.contains("Send the deck") && out3.contains("I will send it"),
+      rule: "newlines inside an item are collapsed so each item is one line",
+      meaning: "A multi-line quote must not break the list", saw: "\(out3)")
+
 return failures
 }

@@ -40,7 +40,7 @@ enum SinceLastTime {
                          among: [PastMeetingRef], excluding id: UUID? = nil) -> PastMeetingRef? {
         let earlier = among.filter { $0.date < date && $0.id != id }
         if let key = seriesKey {
-            return earlier.filter { $0.seriesKey == key }.max { $0.date < $1.date }
+            if let hit = earlier.filter({ $0.seriesKey == key }).max(by: { $0.date < $1.date }) { return hit }
         }
         guard !people.isEmpty else { return nil }
         return earlier
@@ -52,15 +52,19 @@ enum SinceLastTime {
     static func input(previous: PastMeetingRef, openPromises: [Commitment],
                       decisions: [Decision]) -> String? {
         let notes = String(previous.notes.trimmingCharacters(in: .whitespacesAndNewlines).prefix(notesCap))
+        func one(_ s: String) -> String {
+            s.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }
+                .filter { !$0.isEmpty }.joined(separator: " ")
+        }
         var items: [String] = []
         for p in openPromises {
-            var line = "- Promise: \(p.text) (owner: \(p.owner))"
-            if let q = p.sourceQuote, !q.isEmpty { line += " — \"\(q)\"" }
+            var line = "- Promise: \(one(p.text)) (owner: \(one(p.owner)))"
+            if let q = p.sourceQuote, !one(q).isEmpty { line += " — \"\(one(q))\"" }
             items.append(line)
         }
         for d in decisions {
-            var line = "- Decision: \(d.text)"
-            if let q = d.quote, !q.isEmpty { line += " — \"\(q)\"" }
+            var line = "- Decision: \(one(d.text))"
+            if let q = d.quote, !one(q).isEmpty { line += " — \"\(one(q))\"" }
             items.append(line)
         }
         items = Array(items.prefix(maxItems))

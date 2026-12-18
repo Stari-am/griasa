@@ -362,6 +362,8 @@ enum CommitmentExtractor {
             }
             return found
         }
+        // The previous meeting's items, recapped under "Since last time", are not this meeting's promises.
+        let markdown = NotesSplice.withoutSection("Since last time", in: markdown)
         let language = Prompts.languageLine(MeetingLanguage.name(of: rawTranscript ?? markdown))
         var instructions = Prompts.text(.commitments) + Prompts.commitmentQuoteRules + language
         // What is asked, and the text each answer is checked against.

@@ -579,7 +579,8 @@ private struct AISettings: View {
                         if t.shipped && t.edited {
                             Button("Reset") { meetingTemplates.reset(t.id) }
                         }
-                        if t.id != MeetingTemplate.generalID {
+                        // Shipped templates come back with every update, so they offer Reset, not Delete.
+                        if !t.shipped {
                             Button(role: .destructive) { deletingMeetingTemplate = t.id } label: { Image(systemName: "trash") }
                         }
                     }
@@ -1467,15 +1468,13 @@ private struct MeetingTemplateEditor: View {
         Binding(
             get: { index.map { store.templates[$0].blocks.indices.contains(n) ? store.templates[$0].blocks[n][keyPath: keyPath] : "" } ?? "" },
             set: { new in
-                if keyPath == \.heading, new.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    problem = "A section needs a heading."
-                    return
-                }
                 if keyPath == \.heading, MeetingTemplate.isFrameHeading(new) {
                     problem = "\u{201C}\(new.trimmingCharacters(in: .whitespaces))\u{201D} is part of the fixed frame; pick another heading."
                     return
                 }
-                problem = nil
+                // An empty heading is kept while typing (a section without one is left out of the notes).
+                let empty = keyPath == \.heading && new.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                problem = empty ? "A section needs a heading." : nil
                 update { if $0.blocks.indices.contains(n) { $0.blocks[n][keyPath: keyPath] = new } }
             })
     }

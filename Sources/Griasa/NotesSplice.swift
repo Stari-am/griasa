@@ -16,6 +16,33 @@ enum NotesSplice {
         return notes + "\n" + String(old[heading.lowerBound...])
     }
 
+    /// The markdown without the `## <heading>` section: from that heading line up to
+    /// the next `## ` heading line (or the end). Only a heading at the start of a line
+    /// counts; text without the section comes back unchanged.
+    static func withoutSection(_ heading: String, in markdown: String) -> String {
+        let target = "## " + heading
+        var kept: [String] = []
+        var skipping = false
+        var removed = false
+        for line in markdown.components(separatedBy: "\n") {
+            if line.hasPrefix("## ") {
+                skipping = line.trimmingCharacters(in: .whitespaces) == target
+                if skipping { removed = true }
+            }
+            if !skipping { kept.append(line) }
+        }
+        return removed ? kept.joined(separator: "\n") : markdown
+    }
+
+    /// The first line of the file written when no notes could be made (no provider, or the call failed).
+    static let rawFallbackHeading = "# Meeting transcript (raw)"
+
+    /// Whether this file is that raw fallback rather than real notes; there is nothing in it worth keeping as a previous version.
+    static func isRawFallback(_ markdown: String) -> Bool {
+        let firstLine = markdown.drop { $0.isWhitespace }.prefix { $0 != "\n" }
+        return firstLine.trimmingCharacters(in: .whitespaces) == rawFallbackHeading
+    }
+
     /// `meeting-transcript.previous.md` next to the notes file.
     static func previousVersionURL(besideNotes url: URL) -> URL {
         url.deletingLastPathComponent().appendingPathComponent("meeting-transcript.previous.md")

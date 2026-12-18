@@ -71,9 +71,12 @@ final class MeetingTemplateStore: ObservableObject {
         return copy.id
     }
 
-    /// General cannot be deleted.
+    /// Only custom templates can be deleted: a shipped one (General included) would come
+    /// back on the next launch, so it offers Reset instead.
     func delete(_ id: UUID) {
-        guard id != MeetingTemplate.generalID else { return }
+        guard id != MeetingTemplate.generalID,
+              !MeetingTemplate.shippedSet.contains(where: { $0.id == id }),
+              template(id: id)?.shipped != true else { return }
         templates.removeAll { $0.id == id }
         seriesMemory = seriesMemory.filter { $0.value != id }
     }

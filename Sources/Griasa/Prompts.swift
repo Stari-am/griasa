@@ -658,7 +658,8 @@ extension Prompts {
 
     /// The template values of `.meetingReduce`.
     static func reduceFill(template: MeetingTemplate, previous: String?) -> [String: String] {
-        ["sections": template.sections(withSinceLastTime: usablePrevious(previous) != nil)]
+        ["sections": template.sections(withSinceLastTime: usablePrevious(previous) != nil,
+                                       actionItems: MeetingTemplate.reduceActionItemsLine)]
     }
 
     /// What the merge request reads: the parts' notes, the previous meeting, then the instructions last.

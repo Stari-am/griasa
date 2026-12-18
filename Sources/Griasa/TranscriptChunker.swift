@@ -94,6 +94,12 @@ enum TranscriptChunker {
         min(maxChars, max(4_000, contextCharLimit - 6_000))
     }
 
+    /// The transcript characters one notes request can carry when a previous meeting's
+    /// block of `previousChars` rides in the same request (never under 4,000).
+    static func singlePassLimit(contextCharLimit: Int, previousChars: Int) -> Int {
+        max(contextCharLimit - previousChars, 4_000)
+    }
+
     /// Whether a transcript of this length is worth the map/reduce path: only on
     /// a local model, and only when one request would not hold it. Cloud models
     /// read the whole meeting in one request.

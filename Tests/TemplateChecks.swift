@@ -75,6 +75,12 @@ do {
               meaning: "Reset must give back the shipped template", saw: "\(String(describing: store.template(id: id)?.edited))")
         store.delete(MeetingTemplate.generalID)
         check(store.template(id: MeetingTemplate.generalID) != nil, rule: "General can't be deleted", meaning: "General is the fallback", saw: "deleted")
+        let before = store.templates.count
+        store.delete(shipped[3].id)
+        check(store.template(id: shipped[3].id) != nil && store.templates.count == before,
+              rule: "deleting a shipped template is a no-op",
+              meaning: "a shipped template comes back on the next launch, so deleting it only looks like it worked",
+              saw: "deleted")
         let copy = store.duplicate(id)
         let c = store.template(id: copy)
         check(c != nil && c?.id != id && c?.shipped == false && c?.edited == true && c?.blocks == shipped[1].blocks,
@@ -82,6 +88,8 @@ do {
         let custom = store.add()
         store.reset(custom)
         check(store.template(id: custom)?.name == "New template", rule: "reset is a no-op for a custom template", meaning: "custom has nothing to reset to", saw: "changed")
+        store.delete(custom)
+        check(store.template(id: custom) == nil, rule: "a custom template can be deleted", meaning: "Delete stays for templates the user made", saw: "kept")
         d.removePersistentDomain(forName: suite)
     }
 }
@@ -101,6 +109,33 @@ check(genText == """
 """, rule: "General's section lines equal today's prompt lines",
       meaning: "with General the notes must not change at all",
       saw: genText)
+
+// A heading cleared in the editor.
+do {
+    var t = MeetingTemplate.shippedSet[1]
+    t.blocks[0].heading = "  "
+    let h = headings(t.sections(withSinceLastTime: false))
+    check(h.count == t.blocks.count + 1 && !h.contains { $0.trimmingCharacters(in: .whitespaces) == "##" || $0.hasPrefix("##  ") },
+          rule: "a block with an empty heading is left out of the prompt",
+          meaning: "the editor keeps an empty heading while typing; the model must not get a nameless section", saw: "\(h)")
+    t.blocks = t.blocks.map { var b = $0; b.heading = ""; return b }
+    check(t.sections(withSinceLastTime: false) == MeetingTemplate.general.sections(withSinceLastTime: false),
+          rule: "a template whose headings are all empty falls back to General's sections",
+          meaning: "the notes still get Key points rather than nothing between Summary and Action items",
+          saw: t.sections(withSinceLastTime: false))
+}
+
+// A stored library from another build, with fields missing.
+do {
+    let json = #"[{"id":"0C6B9B57-6F4E-4D4B-9A43-3C1C2F0B9E11","name":"Mine","blocks":[{"heading":"Notes"}]}]"#
+    let decoded = try? JSONDecoder().decode([MeetingTemplate].self, from: Data(json.utf8))
+    let t = decoded?.first
+    check(t?.name == "Mine" && t?.blocks.first?.heading == "Notes" && t?.blocks.first?.instruction == ""
+            && t?.titleWords == [] && t?.sinceLastTime == true && t?.edited == true && t?.shipped == false,
+          rule: "a stored template with missing fields still decodes, with defaults",
+          meaning: "a new or dropped field must not make the whole library fail to load and be replaced",
+          saw: "\(String(describing: t))")
+}
 
 let suffix = "Do not invent content that is not supported by the transcript."
 let frame: Set<String> = ["Summary", "Since last time", "Action items", "Transcript"]
@@ -317,6 +352,12 @@ check(reduceInterview.contains("no others") && !reduceInterview.contains("## Sin
       rule: "the merge prompt keeps \"no others\" and has no Since last time without a previous meeting",
       meaning: "the merged notes have exactly the template's sections",
       saw: reduceInterview)
+let reduceGeneral = reduce.filling(Prompts.reduceFill(template: general, previous: nil))
+check(reduceGeneral.contains("## Action items       (bulleted, with owner when clear; write \"None\" if there are none)")
+        && !reduceGeneral.contains("\"You\"/\"Them\""),
+      rule: "the merge prompt keeps its own Action items wording, owner when clear",
+      meaning: "General's long-meeting merge must ask for what it asked before templates",
+      saw: reduceGeneral)
 check(reduce.filling(Prompts.reduceFill(template: interview, previous: previousBlock)).contains("## Since last time"),
       rule: "the merge prompt asks for Since last time when there is a previous meeting",
       meaning: "long meetings get Since last time too",
@@ -408,10 +449,28 @@ check(Prompts.mergeBudget(contextCharLimit: 38_000, previous: previousBlock) == 
 let bigPrevious = String(repeating: "x", count: 9_000)
 check(Prompts.mergeBudget(contextCharLimit: 38_000, previous: bigPrevious) == plainBudget - 9_000,
       rule: "a full-size previous block (6,000 notes + 15 items) is subtracted in full",
-      meaning: "the reviewer's case: 38,000 local context with ~9k of previous meeting", saw: "\(Prompts.mergeBudget(contextCharLimit: 38_000, previous: bigPrevious))")
+      meaning: "38,000 local context with ~9k of previous meeting must still leave room for the parts", saw: "\(Prompts.mergeBudget(contextCharLimit: 38_000, previous: bigPrevious))")
 check(Prompts.mergeBudget(contextCharLimit: 8_000, previous: bigPrevious) == 4_000,
       rule: "the merge budget never drops below one small part",
       meaning: "grouping needs room for at least one part's notes", saw: "\(Prompts.mergeBudget(contextCharLimit: 8_000, previous: bigPrevious))")
+
+// A meeting that fits a local model alone but not beside the previous meeting goes to parts, not cut.
+do {
+    let context = 24_000, previousChars = 7_000, meeting = 17_500
+    let single = TranscriptChunker.singlePassLimit(contextCharLimit: context, previousChars: previousChars)
+    let oldDecision = TranscriptChunker.shouldChunk(isLocal: true, characters: meeting,
+                                                    maxChars: TranscriptChunker.chunkSize(contextCharLimit: context))
+    let newDecision = TranscriptChunker.shouldChunk(isLocal: true, characters: meeting,
+                                                    maxChars: TranscriptChunker.chunkSize(contextCharLimit: single))
+    check(single == 17_000 && meeting > single && !oldDecision && newDecision,
+          rule: "the chunk decision uses the context left after the previous meeting's block",
+          meaning: "otherwise the single pass silently drops the start of the meeting to make room",
+          saw: "single \(single), without previous \(oldDecision), with previous \(newDecision)")
+    check(TranscriptChunker.singlePassLimit(contextCharLimit: context, previousChars: 0) == context
+          && TranscriptChunker.singlePassLimit(contextCharLimit: 8_000, previousChars: 9_000) == 4_000,
+          rule: "with no previous meeting the single-pass limit is the context; it never drops below 4,000",
+          meaning: "meetings without a previous one are decided exactly as before", saw: "")
+}
 
 // A user's own prompt without the new placeholders still works.
 let custom = "My own notes prompt. {{speakerRules}}"

@@ -69,7 +69,7 @@ enum MeetingTranscriber {
         }
 
         // No provider (or the call failed): still deliver the raw merged transcript.
-        let fallback = "# Meeting transcript (raw)\n\n_Configure an AI provider in Griasa Settings to get a cleaned-up transcript with summary and action items._\n\n```\n\(raw)\n```\n"
+        let fallback = NotesSplice.rawFallbackHeading + "\n\n_Configure an AI provider in Griasa Settings to get a cleaned-up transcript with summary and action items._\n\n```\n\(raw)\n```\n"
         // The marker keeps the chosen template for when the notes are made later.
         try? TemplateMarker.stamped(fallback, id: template.id, name: template.name)
             .write(to: output, atomically: true, encoding: .utf8)
@@ -113,7 +113,8 @@ enum MeetingTranscriber {
         let body = spliced ? NotesSplice.replacingNotes(in: current!, with: formatted) : formatted
         let output = TemplateMarker.stamped(body, id: template.id, name: template.name)
         // Kept only once the new notes are in hand, so a failed rebuild leaves the last backup alone.
-        if let current {
+        // The raw fallback holds no notes, so it does not replace a backup that may.
+        if let current, !NotesSplice.isRawFallback(current) {
             try current.write(to: NotesSplice.previousVersionURL(besideNotes: transcriptFile),
                               atomically: true, encoding: .utf8)
         }
@@ -165,12 +166,15 @@ enum MeetingTranscriber {
         // The promises of a previous summary of this meeting are not these notes'.
         if let actionsFile { try? FileManager.default.removeItem(at: actionsFile) }
         let config = configOverride ?? LLMConfig.current()
+        // The previous meeting's block rides in the same request, so it comes out of the transcript's share.
+        let limit = TranscriptChunker.singlePassLimit(contextCharLimit: config.contextCharLimit,
+                                                      previousChars: Prompts.usablePrevious(previous)?.count ?? 0)
         // A long meeting on a local model is read in parts rather than cut: the
         // single pass kept only the end and lost the agenda and the early decisions.
         let inParts = mode == .chunked
             || (mode == .automatic && TranscriptChunker.shouldChunk(
                     isLocal: config.runsOnThisMac, characters: raw.count,
-                    maxChars: TranscriptChunker.chunkSize(contextCharLimit: config.contextCharLimit)))
+                    maxChars: TranscriptChunker.chunkSize(contextCharLimit: limit)))
         if inParts {
             do {
                 let output = try await LongMeetingNotes.make(
@@ -198,9 +202,7 @@ enum MeetingTranscriber {
         // failing. Cloud models have 1M-token windows (~400k chars barely
         // dents them); a local model's budget is the one the meeting just
         // exceeded only when `singlePass` is forced.
-        // The previous meeting's block rides in the same request, so it comes out of the transcript's share.
         var transcript = raw
-        let limit = max(config.contextCharLimit - (Prompts.usablePrevious(previous)?.count ?? 0), 4_000)
         if transcript.count > limit {
             transcript = String(transcript.suffix(limit))
             transcript = "[…earlier part of the meeting truncated to fit the model's context…]\n" + transcript

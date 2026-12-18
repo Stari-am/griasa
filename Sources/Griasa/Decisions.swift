@@ -166,6 +166,8 @@ enum DecisionExtractor {
                 NSLocalizedDescriptionKey: "No AI provider configured (Settings → AI & Actions)."
             ])
         }
+        // The previous meeting's items, recapped under "Since last time", are not this meeting's decisions.
+        let markdown = NotesSplice.withoutSection("Since last time", in: markdown)
         let mine = myName.isEmpty ? "You" : myName
         let today = meetingDate.formatted(.iso8601.year().month().day())
         let people = participants.isEmpty ? mine : participants.joined(separator: ", ")

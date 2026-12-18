@@ -75,5 +75,30 @@ check(unmarked == "## Summary\nS\n",
       rule: "stripped removes every marker-shaped line and nothing else",
       meaning: "previous notes handed to the model carry no hidden template line", saw: unmarked.debugDescription)
 
+let rawFallback = NotesSplice.rawFallbackHeading + "\n\n_Configure an AI provider…_\n\n```\nhi\n```\n" + TemplateMarker.line(id: UUID(), name: "General") + "\n"
+check(NotesSplice.isRawFallback(rawFallback) && !NotesSplice.isRawFallback("# Meeting notes — X\n\n## Summary\nWe read # Meeting transcript (raw) aloud.\n"),
+      rule: "the raw fallback file is recognised by its first line only",
+      meaning: "rebuilding a raw fallback must not overwrite the previous version of real notes",
+      saw: "")
+
+// The previous meeting's recap is not read again as this meeting's promises or decisions.
+let withRecap = "# Meeting notes — Sync\n\n## Summary\nS.\n\n## Since last time\n- Send the deck — done: \"sent it\"\n\n## Key points\n- K\n\n## Action items\n- A\n\n## Transcript\n\n**You:** hi\n"
+let noRecap = NotesSplice.withoutSection("Since last time", in: withRecap)
+check(!noRecap.contains("Since last time") && !noRecap.contains("Send the deck"),
+      rule: "withoutSection removes the section from its heading to the next heading",
+      meaning: "last meeting's items must not be extracted again as this meeting's", saw: noRecap.debugDescription)
+check(noRecap == "# Meeting notes — Sync\n\n## Summary\nS.\n\n## Key points\n- K\n\n## Action items\n- A\n\n## Transcript\n\n**You:** hi\n",
+      rule: "withoutSection leaves the other sections and the transcript untouched",
+      meaning: "only the recap is hidden from extraction", saw: noRecap.debugDescription)
+let recapLast = NotesSplice.withoutSection("Since last time", in: "## Summary\nS\n## Since last time\n- x\n")
+check(recapLast == "## Summary\nS",
+      rule: "withoutSection runs to the end when no heading follows", meaning: "a recap at the end is removed too", saw: recapLast.debugDescription)
+let plain = "# A\n\n## Summary\nS\n\n## Action items\n- a\n"
+check(NotesSplice.withoutSection("Since last time", in: plain) == plain,
+      rule: "withoutSection leaves a file without the section unchanged", meaning: "older notes extract as before", saw: "")
+let midRecap = "# A\n\n## Summary\nWe wrote ## Since last time in the doc.\n\n## Action items\n- a\n"
+check(NotesSplice.withoutSection("Since last time", in: midRecap) == midRecap,
+      rule: "a mid-line '## Since last time' is not a heading", meaning: "no cut in the middle of a sentence", saw: "")
+
 return failures
 }

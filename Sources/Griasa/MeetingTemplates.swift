@@ -29,16 +29,21 @@ struct MeetingTemplate: Identifiable, Codable, Equatable {
     static let summaryLine = "## Summary            (3-6 sentences)"
     static let sinceLastTimeLine = "## Since last time (for each item listed under PREVIOUS MEETING: done / moved / not raised, with the quote from this meeting for done and moved; omit this section if there is no PREVIOUS MEETING input)"
     static let actionItemsLine = "## Action items       (bulleted, with owner \"You\"/\"Them\" when clear; write \"None\" if there are none)"
+    /// The merge of a long meeting's parts keeps its own wording: the owners there are already names.
+    static let reduceActionItemsLine = "## Action items       (bulleted, with owner when clear; write \"None\" if there are none)"
 
     /// General's one block keeps today's wording in the prompt, so its notes stay what they were.
     private static let generalKeyPointsInstruction = "Bulleted, in the order they came up. \(noInvention)"
     private static let legacyKeyPointsLine = "## Key points         (bulleted)"
 
     /// The section lines put into the notes prompt, from `## Summary` to `## Action items`.
-    func sections(withSinceLastTime: Bool) -> String {
+    func sections(withSinceLastTime: Bool, actionItems: String = MeetingTemplate.actionItemsLine) -> String {
         var lines = [Self.summaryLine]
         if withSinceLastTime { lines.append(Self.sinceLastTimeLine) }
-        for block in blocks {
+        // A section whose heading was cleared in the editor is left out; with none left, General's.
+        var used = blocks.filter { !$0.heading.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        if used.isEmpty { used = Self.general.blocks }
+        for block in used {
             // General must print today's exact prompt line, so its unedited Key points block maps to the legacy wording.
             if block.heading == "Key points", block.instruction == Self.generalKeyPointsInstruction {
                 lines.append(Self.legacyKeyPointsLine)
@@ -46,7 +51,7 @@ struct MeetingTemplate: Identifiable, Codable, Equatable {
                 lines.append("## \(block.heading)            (\(block.instruction))")
             }
         }
-        lines.append(Self.actionItemsLine)
+        lines.append(actionItems)
         return lines.joined(separator: "\n")
     }
 
@@ -237,5 +242,38 @@ enum TemplatePick {
             from = title.index(after: r.lowerBound)
         }
         return false
+    }
+}
+
+/// Tolerant decoding: a field missing from the stored library (written by an older or newer
+/// build) takes a default instead of failing the whole list and wiping the user's templates.
+extension MeetingTemplate {
+    private enum CodingKeys: String, CodingKey {
+        case id, name, emoji, titleWords, minOthers, maxOthers, sinceLastTime, blocks, shipped, edited
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? "Untitled"
+        emoji = try c.decodeIfPresent(String.self, forKey: .emoji) ?? "📝"
+        titleWords = try c.decodeIfPresent([String].self, forKey: .titleWords) ?? []
+        minOthers = try c.decodeIfPresent(Int.self, forKey: .minOthers)
+        maxOthers = try c.decodeIfPresent(Int.self, forKey: .maxOthers)
+        sinceLastTime = try c.decodeIfPresent(Bool.self, forKey: .sinceLastTime) ?? true
+        blocks = try c.decodeIfPresent([Block].self, forKey: .blocks) ?? []
+        shipped = try c.decodeIfPresent(Bool.self, forKey: .shipped) ?? false
+        // Unknown means kept as the user has it: an update must not overwrite it.
+        edited = try c.decodeIfPresent(Bool.self, forKey: .edited) ?? true
+    }
+}
+
+extension MeetingTemplate.Block {
+    private enum CodingKeys: String, CodingKey { case heading, instruction }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        heading = try c.decodeIfPresent(String.self, forKey: .heading) ?? ""
+        instruction = try c.decodeIfPresent(String.self, forKey: .instruction) ?? ""
     }
 }

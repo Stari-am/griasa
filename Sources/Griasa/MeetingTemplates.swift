@@ -50,6 +50,39 @@ struct MeetingTemplate: Identifiable, Codable, Equatable {
         return lines.joined(separator: "\n")
     }
 
+    /// Headings the fixed frame owns; a block cannot use one.
+    static let frameHeadings = ["Summary", "Since last time", "Action items", "Transcript"]
+
+    static func isFrameHeading(_ heading: String) -> Bool {
+        let h = heading.trimmingCharacters(in: .whitespacesAndNewlines)
+        return frameHeadings.contains { $0.caseInsensitiveCompare(h) == .orderedSame }
+    }
+
+    /// The library as it should be after loading `stored`: shipped templates in shipped order
+    /// (the user's copy when edited, the current shipped version otherwise; new ones added),
+    /// then custom ones in stored order. Ids are unique and General is always present.
+    static func merged(stored: [MeetingTemplate], shipped: [MeetingTemplate]) -> [MeetingTemplate] {
+        var seen = Set<UUID>()
+        var result: [MeetingTemplate] = []
+        for s in shipped {
+            guard seen.insert(s.id).inserted else { continue }
+            if let mine = stored.first(where: { $0.id == s.id }), mine.edited {
+                var kept = mine
+                kept.shipped = true
+                result.append(kept)
+            } else {
+                result.append(s)
+            }
+        }
+        if !seen.contains(generalID) { result.insert(general, at: 0); seen.insert(generalID) }
+        for t in stored where seen.insert(t.id).inserted {
+            var custom = t
+            custom.shipped = false
+            result.append(custom)
+        }
+        return result
+    }
+
     static var general: MeetingTemplate { shippedSet[0] }
 
     private static func block(_ heading: String, _ text: String) -> Block {

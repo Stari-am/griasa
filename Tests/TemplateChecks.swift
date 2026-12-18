@@ -24,6 +24,32 @@ func headings(_ text: String) -> [String] {
         .map(String.init).filter { $0.hasPrefix("## ") }
 }
 
+do {
+    let shipped = MeetingTemplate.shippedSet
+    var unedited = shipped[1]; unedited.blocks = [.init(heading: "Old", instruction: "old")]
+    var edited = shipped[2]; edited.name = "Mine"; edited.edited = true
+    var custom = shipped[3]; custom.id = UUID(); custom.shipped = false; custom.name = "Custom"
+    let m = MeetingTemplate.merged(stored: [custom, edited, unedited], shipped: shipped)
+    check(m.prefix(shipped.count).map { $0.id } == shipped.map { $0.id } && m.last?.id == custom.id && m.count == shipped.count + 1,
+          rule: "merge puts shipped first in shipped order, then custom; new shipped ids are added",
+          meaning: "an app update that adds a template must show it, and order must be stable", saw: "\(m.map { $0.name })")
+    check(m[1] == shipped[1], rule: "an unedited shipped template takes the current shipped version",
+          meaning: "wording fixes reach users who never touched it", saw: "\(m[1].blocks)")
+    check(m[2].name == "Mine" && m[2].edited, rule: "an edited shipped template is kept",
+          meaning: "the user's edits must survive an update", saw: m[2].name)
+    let noGeneral = MeetingTemplate.merged(stored: [custom], shipped: [shipped[1]])
+    check(noGeneral.contains { $0.id == MeetingTemplate.generalID },
+          rule: "General is never missing after a merge", meaning: "template picking falls back to General", saw: "\(noGeneral.map { $0.name })")
+    let dupe = custom
+    let corrupt = MeetingTemplate.merged(stored: [custom, dupe, unedited, unedited, edited, edited], shipped: shipped)
+    check(Set(corrupt.map { $0.id }).count == corrupt.count,
+          rule: "duplicate ids in a stored list still give unique ids", meaning: "ForEach and lookups by id break on duplicates", saw: "\(corrupt.count)")
+    check(MeetingTemplate.isFrameHeading(" summary ") && MeetingTemplate.isFrameHeading("Since last time")
+            && MeetingTemplate.isFrameHeading("Action items") && MeetingTemplate.isFrameHeading("Transcript")
+            && !MeetingTemplate.isFrameHeading("Key points"),
+          rule: "frame headings are recognised, case-insensitively", meaning: "a block named Summary would break the notes structure", saw: "")
+}
+
 let general = MeetingTemplate.general
 let gen = headings(general.sections(withSinceLastTime: false))
 check(gen.count == 3 && gen[0].hasPrefix("## Summary") && gen[1].hasPrefix("## Key points") && gen[2].hasPrefix("## Action items"),

@@ -32,6 +32,7 @@ swiftc -O \
   Sources/Griasa/ImportedNotes.swift \
   Sources/Griasa/GranolaImport.swift \
   Sources/Griasa/GranolaClient.swift \
+  Sources/Griasa/CLIFlags.swift \
   Sources/Griasa/FirstRunPlacement.swift \
   Sources/Griasa/LocalModelCatalog.swift \
   Sources/Griasa/LocalRouting.swift \
@@ -87,6 +88,7 @@ swiftc -O \
   Sources/Griasa/IngestHTTP.swift \
   Sources/Griasa/ConversationRetention.swift \
   Tests/StabilizerChecks.swift \
+  Tests/CLIFlagsChecks.swift \
   Tests/SilenceChecks.swift \
   Tests/IdentityChecks.swift \
   Tests/MCPChecks.swift \

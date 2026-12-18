@@ -331,6 +331,9 @@ enum CommitmentExtractor {
 
         if let mapActions {
             var found = Found()
+            // Read from a file the parts run already wrote, no model reply to misread:
+            // a clean run, so a rebuild may replace (`shouldReplace` needs requests > 0).
+            found.requests = 1
             let dateParser = ISO8601DateFormatter()
             dateParser.formatOptions = [.withFullDate]
             var seen: [PromiseDuplicate.Seen] = []

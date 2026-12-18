@@ -189,53 +189,21 @@ enum MeetingTranscriber {
         // failing. Cloud models have 1M-token windows (~400k chars barely
         // dents them); a local model's budget is the one the meeting just
         // exceeded only when `singlePass` is forced.
+        // The previous meeting's block rides in the same request, so it comes out of the transcript's share.
         var transcript = raw
-        let limit = config.contextCharLimit
+        let limit = max(config.contextCharLimit - (Prompts.usablePrevious(previous)?.count ?? 0), 4_000)
         if transcript.count > limit {
             transcript = String(transcript.suffix(limit))
             transcript = "[…earlier part of the meeting truncated to fit the model's context…]\n" + transcript
         }
 
-        var speakerRules = """
-        The two speaker labels mean: "You" is the user's microphone, "Them" is everything the \
-        computer played (all remote participants, mixed into one track).
-        """
-        if !participants.isEmpty {
-            let mine = myName.isEmpty ? "the user" : myName
-            speakerRules += """
+        let system = Prompts.notesSystem(Prompts.text(.meetingNotes), template: template, previous: previous,
+                                         includeTranscript: includeTranscript, participants: participants,
+                                         myName: myName, hasNotes: hasNotes)
+        // Earlier meetings' notes are data, so they go with the transcript, not into the instructions.
+        let user = Prompts.notesUserInput(transcript: transcript, previous: previous)
 
-
-            Participants on this call: \(participants.joined(separator: ", ")).
-            Attribute speakers to these real names in the Transcript:
-            - Label the "You" track as \(mine).
-            - Split the "Them" track among the other participants using conversational cues — \
-            self-introductions, people addressing each other by name (e.g. "Вань, расскажешь…" → the \
-            next "Them" speaker is Ваня), topic ownership, and turn-taking. Use "**Name:**" labels.
-            - When you genuinely cannot tell which participant is speaking, use "**Speaker:**" rather \
-            than guessing. Never invent names beyond the provided list.
-            In Action items, attribute owners to these names too.
-            """
-        }
-
-        var noteRules = ""
-        if hasNotes {
-            noteRules = """
-
-
-            Lines in the form "[mm:ss] 📝 NOTE: …" are notes the user typed by hand during the \
-            meeting — their own words, not recognized speech, so they are highly reliable. \
-            Reflect their content prominently in Summary, Key points and Action items, and keep \
-            each one in the Transcript at its place as a Markdown blockquote: \
-            "> 📝 **Note [mm:ss]:** …".
-            """
-        }
-
-        let system = Prompts.text(.meetingNotes)
-            .filling(["speakerRules": speakerRules, "noteRules": noteRules])
-            .filling(Prompts.notesFill(template: template, previous: previous,
-                                       includeTranscript: includeTranscript))
-
-        return try await AIFormatter.complete(system: system, user: transcript,
+        return try await AIFormatter.complete(system: system, user: user,
                                               tier: .smart, maxTokens: 16000, timeout: timeout,
                                               // The one place a meeting asks about the cloud:
                                               // the parts never do.

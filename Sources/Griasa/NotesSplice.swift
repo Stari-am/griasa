@@ -54,9 +54,14 @@ enum TemplateMarker {
     /// as the notes' last line, right before `## Transcript` (or at the end).
     static func stamped(_ markdown: String, id: UUID, name: String) -> String {
         let notes = NotesSplice.notesPart(of: markdown)
-            .components(separatedBy: "\n").filter { match($0) == nil }.joined(separator: "\n")
+            .components(separatedBy: "\n").filter { !looksLikeMarker($0) }.joined(separator: "\n")
         let marked = NotesSplice.notesPart(of: notes) + line(id: id, name: name) + "\n"
         return NotesSplice.replacingNotes(in: markdown, with: marked)
+    }
+
+    /// Any marker-shaped line, valid id or not: the model may copy or invent one.
+    private static func looksLikeMarker(_ line: String) -> Bool {
+        line.range(of: #"^\s*<!--\s*griasa-template:.*-->\s*$"#, options: .regularExpression) != nil
     }
 
     private static let pattern = #"^\s*<!-- griasa-template: ([0-9A-Fa-f-]{36})(?: (.*?))? -->\s*$"#

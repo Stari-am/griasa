@@ -135,7 +135,7 @@ enum LongMeetingNotes {
                 allowCloudFallback: false, requireLocal: requireLocal, config: config)
             return LongMeetingMap.withoutTranscript(reply)
         }
-        let budget = max(limit - 8_000, TranscriptChunker.chunkSize(contextCharLimit: limit))
+        let budget = Prompts.mergeBudget(contextCharLimit: limit, previous: previous)
         var level = sections
         var merged = ""
         while true {

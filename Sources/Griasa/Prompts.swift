@@ -201,7 +201,7 @@ enum Prompts {
         case .meetingNotes:
             return """
             You turn raw meeting transcripts into polished meeting notes. The input is an \
-            automatically merged transcript of two audio tracks. {{speakerRules}}{{noteRules}}{{previous}} Timestamps mark \
+            automatically merged transcript of two audio tracks. {{speakerRules}}{{noteRules}} Timestamps mark \
             30-second chunks, so adjacent lines from the same speaker often belong together and \
             speech recognition errors are common — fix obvious mis-transcriptions from context.
 
@@ -416,6 +416,9 @@ enum Prompts {
             - Action items: every item listed under "Actions" in the parts must be in Action items. \
             Drop one only when another entry is the same task; never drop one to make the list shorter.
             - When a later part changes an earlier decision, keep the later one and say it changed.
+            - Since last time, when there is a PREVIOUS MEETING input: an item is done or moved if \
+            any part shows it done or moved (keep that part's quote), and not raised only if no part \
+            mentions it. For this section this overrides keeping the later one.
             - Do not add the transcript. Never add anything that is not in the notes above.
             \(languageRules)
             """
@@ -552,14 +555,105 @@ extension Prompts {
         return text
     }
 
-    /// The template values of `.meetingNotes`. General with no previous meeting gives today's prompt exactly.
+    /// Ends the section list of a notes-only rebuild, in place of the `## Transcript` line.
+    static let noTranscriptLine = "Stop after the last section above; do not write a transcript."
+
+    /// The template values of `.meetingNotes`. General gives today's prompt exactly.
     static func notesFill(template: MeetingTemplate, previous: String?, includeTranscript: Bool) -> [String: String] {
-        let prev = usablePrevious(previous)
-        return [
-            "sections": template.sections(withSinceLastTime: prev != nil),
-            "previous": prev.map { "\n\n" + $0 + "\n\n" } ?? "",
-            "transcriptLine": includeTranscript ? meetingTranscriptLine : "",
+        [
+            "sections": template.sections(withSinceLastTime: usablePrevious(previous) != nil),
+            "transcriptLine": includeTranscript ? meetingTranscriptLine : noTranscriptLine,
         ]
+    }
+
+    /// Who "You" and "Them" are for the single pass. With the transcript it is
+    /// today's wording; a notes-only rebuild gets no transcript labelling rules.
+    static func notesSpeakerRules(participants: [String], myName: String, includeTranscript: Bool) -> String {
+        var speakerRules = """
+        The two speaker labels mean: "You" is the user's microphone, "Them" is everything the \
+        computer played (all remote participants, mixed into one track).
+        """
+        guard !participants.isEmpty else { return speakerRules }
+        let mine = myName.isEmpty ? "the user" : myName
+        if includeTranscript {
+            speakerRules += """
+
+
+            Participants on this call: \(participants.joined(separator: ", ")).
+            Attribute speakers to these real names in the Transcript:
+            - Label the "You" track as \(mine).
+            - Split the "Them" track among the other participants using conversational cues — \
+            self-introductions, people addressing each other by name (e.g. "Вань, расскажешь…" → the \
+            next "Them" speaker is Ваня), topic ownership, and turn-taking. Use "**Name:**" labels.
+            - When you genuinely cannot tell which participant is speaking, use "**Speaker:**" rather \
+            than guessing. Never invent names beyond the provided list.
+            In Action items, attribute owners to these names too.
+            """
+        } else {
+            speakerRules += """
+
+
+            Participants on this call: \(participants.joined(separator: ", ")). The "You" track is \(mine). \
+            Use these real names in the notes when the conversation makes clear who said something, \
+            and name the owners of Action items from this list. Never invent names beyond the provided list.
+            """
+        }
+        return speakerRules
+    }
+
+    /// The typed-notes rule. General keeps today's wording; other templates name their own sections.
+    static func notesNoteRules(hasNotes: Bool, template: MeetingTemplate, includeTranscript: Bool) -> String {
+        guard hasNotes else { return "" }
+        let sections = template.id == MeetingTemplate.generalID
+            ? "Summary, Key points and Action items" : "Summary, the other sections and Action items"
+        if includeTranscript {
+            return """
+
+
+            Lines in the form "[mm:ss] 📝 NOTE: …" are notes the user typed by hand during the \
+            meeting — their own words, not recognized speech, so they are highly reliable. \
+            Reflect their content prominently in \(sections), and keep \
+            each one in the Transcript at its place as a Markdown blockquote: \
+            "> 📝 **Note [mm:ss]:** …".
+            """
+        }
+        return """
+
+
+        Lines in the form "[mm:ss] 📝 NOTE: …" are notes the user typed by hand during the \
+        meeting — their own words, not recognized speech, so they are highly reliable. \
+        Reflect their content prominently in \(sections).
+        """
+    }
+
+    /// The full single-pass system prompt from `prompt` (shipped or the user's override).
+    static func notesSystem(_ prompt: String, template: MeetingTemplate, previous: String?,
+                            includeTranscript: Bool, participants: [String], myName: String,
+                            hasNotes: Bool) -> String {
+        var system = prompt
+            .filling(["speakerRules": notesSpeakerRules(participants: participants, myName: myName,
+                                                        includeTranscript: includeTranscript),
+                      "noteRules": notesNoteRules(hasNotes: hasNotes, template: template,
+                                                  includeTranscript: includeTranscript)])
+            .filling(notesFill(template: template, previous: previous, includeTranscript: includeTranscript))
+        if !includeTranscript {
+            system = system.replacingOccurrences(of: "write the notes and cleaned transcript in the language",
+                                                 with: "write the notes in the language")
+        }
+        return system
+    }
+
+    /// The single pass's user message: the previous meeting first, marked as such, then this meeting.
+    static func notesUserInput(transcript: String, previous: String?) -> String {
+        guard let prev = usablePrevious(previous) else { return transcript }
+        return prev + "\n\nTRANSCRIPT OF THIS MEETING\n" + transcript
+    }
+
+    /// How many characters of the parts' notes one merge request may carry: the
+    /// previous meeting's block, sent with every merge, comes out of it.
+    static func mergeBudget(contextCharLimit limit: Int, previous: String?) -> Int {
+        let base = max(limit - 8_000, TranscriptChunker.chunkSize(contextCharLimit: limit))
+        return max(base - (usablePrevious(previous)?.count ?? 0), 4_000)
     }
 
     /// The template values of `.meetingReduce`.

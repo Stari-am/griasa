@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Griasa — a free, local alternative to Granola for Mac</title>
+<meta name="description" content="Griasa records meetings on your Mac, keeps the notes in files you own, and tracks who promised what. An honest comparison with Granola, including where Granola is the better choice, and how to bring your Granola notes over.">
+<link rel="canonical" href="https://stari-am.github.io/griasa/granola-alternative.html">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Griasa">
+<meta property="og:title" content="Griasa — a free, local alternative to Granola for Mac">
+<meta property="og:description" content="Notes in files on your Mac, promises tracked across meetings, free and open source. Where it beats Granola, where it does not, and how to move your notes.">
+<meta property="og:url" content="https://stari-am.github.io/griasa/granola-alternative.html">
+<meta property="og:image" content="https://stari-am.github.io/griasa/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<style>
+  /* Cool paper rather than the warm cream every one of these pages seems to
+     use, and the accent is apricot — the third stripe of the Armenian flag,
+     which is where the app's name comes from. No webfont: this page makes zero
+     third-party requests on purpose, since the whole argument is that nothing
+     about you leaves your machine. The type is the same one the app is set in. */
+  :root {
+    --paper: #f1f2f4;
+    --raised: #ffffff;
+    --ink: #15181d;
+    --ink-soft: #5b626d;
+    --rule: #d8dce1;
+    --rule-soft: #e6e9ed;
+    --apricot: #b3620f;
+    --apricot-flat: #d9822b;
+    --indigo: #2f4374;
+    --shadow: 0 1px 2px rgba(20, 24, 32, .06), 0 12px 32px -12px rgba(20, 24, 32, .18);
+    --ui: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, system-ui, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --paper: #10131a;
+      --raised: #171b23;
+      --ink: #e6e9ee;
+      --ink-soft: #949caa;
+      --rule: #262c36;
+      --rule-soft: #1e232b;
+      --apricot: #f0a857;
+      --apricot-flat: #f0a857;
+      --indigo: #93a6de;
+      --shadow: 0 1px 2px rgba(0, 0, 0, .5), 0 18px 40px -16px rgba(0, 0, 0, .7);
+    }
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    * { animation: none !important; transition: none !important; }
+  }
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font: 1.0625rem/1.7 var(--ui);
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: var(--indigo); text-decoration-thickness: 1px; text-underline-offset: 2px; }
+  b { font-weight: 640; }
+  code {
+    font-family: var(--mono); font-size: 0.86em;
+    background: var(--rule-soft); padding: 0.12em 0.36em; border-radius: 4px;
+  }
+  :focus-visible { outline: 2px solid var(--apricot-flat); outline-offset: 3px; border-radius: 3px; }
+
+  .wrap { width: 100%; max-width: 68rem; margin: 0 auto; padding: 0 1.5rem; }
+  .narrow { max-width: 42rem; }
+
+  /* The app lives in the menu bar, so the page wears one: a thin strip, a
+     hairline under it, nothing in it that isn't a place to go. */
+  .bar {
+    position: sticky; top: 0; z-index: 10;
+    background: color-mix(in srgb, var(--paper) 88%, transparent);
+    backdrop-filter: saturate(160%) blur(12px);
+    border-bottom: 1px solid var(--rule);
+  }
+  .bar .wrap {
+    display: flex; align-items: center; gap: 1.4rem;
+    height: 46px; font-size: 0.9rem;
+  }
+  .bar .name {
+    font-weight: 620; letter-spacing: -0.01em; color: var(--ink); text-decoration: none;
+    display: inline-flex; align-items: center; gap: 0.5rem;
+  }
+  .bar .name img { width: 21px; height: 21px; border-radius: 5px; display: block; }
+  .bar nav { margin-left: auto; display: flex; gap: 1.3rem; }
+  .bar nav a { color: var(--ink-soft); text-decoration: none; }
+  .bar nav a:hover { color: var(--ink); }
+  @media (max-width: 40rem) { .bar nav a.optional { display: none; } }
+
+  /* Hero */
+  .hero { padding: 4.5rem 0 1rem; }
+  .hero .wrap { display: grid; gap: 3rem; grid-template-columns: minmax(0, 1fr); align-items: start; }
+  @media (min-width: 62rem) {
+    .hero .wrap { grid-template-columns: 1.02fr 1fr; gap: 3.5rem; align-items: center; }
+  }
+  h1 {
+    font-size: clamp(2.15rem, 5.2vw, 3.5rem);
+    line-height: 1.06;
+    letter-spacing: -0.032em;
+    font-weight: 700;
+    margin: 0 0 1.1rem;
+    text-wrap: balance;
+  }
+  .hero p.lede { font-size: 1.15rem; color: var(--ink-soft); margin: 0 0 1.9rem; max-width: 34rem; }
+  .hero p.lede b { color: var(--ink); font-weight: 600; }
+
+  .actions { display: flex; flex-wrap: wrap; gap: 0.7rem; align-items: center; }
+  .button {
+    display: inline-block; padding: 0.66rem 1.2rem; border-radius: 9px;
+    font-size: 0.97rem; font-weight: 580; text-decoration: none;
+    border: 1px solid transparent;
+  }
+  .button.primary { background: var(--apricot-flat); color: #1b1206; }
+  .button.primary:hover { filter: brightness(1.06); }
+  .button.quiet { border-color: var(--rule); color: var(--ink); background: var(--raised); }
+  .button.quiet:hover { border-color: var(--ink-soft); }
+  .terms { margin: 1.1rem 0 0; font-size: 0.9rem; color: var(--ink-soft); max-width: 32rem; }
+
+  /* Screenshots sit on a plate with a real edge, not a soft grey blur under
+     everything. One shadow, used only where something is meant to look like a
+     window lying on the page. */
+  .shot { margin: 0; }
+  .shot img {
+    display: block; width: 100%; height: auto;
+    border: 1px solid var(--rule);
+    border-radius: 12px;
+    background: var(--raised);
+    box-shadow: var(--shadow);
+  }
+  .shot figcaption {
+    margin: 0.85rem 0 0; font-size: 0.88rem; line-height: 1.55; color: var(--ink-soft);
+  }
+  .shot figcaption b { color: var(--ink); font-weight: 600; }
+
+  /* The working day: three rows, screenshot swapping sides. */
+  .phase { padding: 4.2rem 0; border-top: 1px solid var(--rule-soft); }
+  .phase .wrap { display: grid; gap: 2.4rem; grid-template-columns: minmax(0, 1fr); }
+  @media (min-width: 62rem) {
+    .phase .wrap { grid-template-columns: 1fr 1.08fr; gap: 3.4rem; align-items: center; }
+    .phase.mirrored .words { order: 2; }
+  }
+  .when {
+    font-size: 0.92rem; color: var(--apricot); font-weight: 600;
+    margin: 0 0 0.35rem;
+  }
+  h2 {
+    font-size: clamp(1.5rem, 2.6vw, 1.95rem);
+    line-height: 1.18; letter-spacing: -0.02em; font-weight: 660;
+    margin: 0 0 0.9rem; text-wrap: balance;
+  }
+  .phase p, .plain p { margin: 0 0 1rem; }
+  .phase p:last-child, .plain p:last-child { margin-bottom: 0; }
+
+  ul.points { list-style: none; padding: 0; margin: 1.3rem 0 0; }
+  ul.points li {
+    position: relative; padding-left: 1.5rem; margin: 0 0 0.8rem;
+    font-size: 0.99rem;
+  }
+  ul.points li:last-child { margin-bottom: 0; }
+  ul.points li::before {
+    content: ""; position: absolute; left: 0.1rem; top: 0.66em;
+    width: 0.5rem; height: 1px; background: var(--apricot-flat);
+  }
+
+  /* Long-form sections keep a reading measure of their own. */
+  .plain { padding: 4.2rem 0; border-top: 1px solid var(--rule-soft); }
+  .plain h2 { margin-bottom: 1.1rem; }
+
+  ul.prose { list-style: none; padding: 0; margin: 1.5rem 0 0; }
+  ul.prose li {
+    padding: 0 0 1.1rem 0; margin: 0 0 1.1rem;
+    border-bottom: 1px solid var(--rule-soft);
+  }
+  ul.prose li:last-child { border-bottom: 0; margin-bottom: 0; padding-bottom: 0; }
+
+  /* Engineering notes: a hanging headline, ruled off, because each one is a
+     separate incident rather than a step in anything. */
+  .note { padding: 1.3rem 0; border-top: 1px solid var(--rule-soft); }
+  .note:first-of-type { border-top: 1px solid var(--rule); }
+  .note h3 { font-size: 1.04rem; font-weight: 640; margin: 0 0 0.45rem; letter-spacing: -0.012em; }
+  .note p { margin: 0; color: var(--ink-soft); }
+  .note p b { color: var(--ink); font-weight: 600; }
+
+  details { border-top: 1px solid var(--rule-soft); padding: 0.9rem 0; }
+  details:first-of-type { border-top: 1px solid var(--rule); }
+  details summary { cursor: pointer; font-weight: 600; list-style: none; padding-right: 1.5rem; position: relative; }
+  details summary::-webkit-details-marker { display: none; }
+  details summary::after {
+    content: "+"; position: absolute; right: 0; top: 0;
+    color: var(--apricot); font-weight: 700;
+  }
+  details[open] summary::after { content: "\2212"; }
+  details p { color: var(--ink-soft); margin: 0.75rem 0 0; }
+
+  /* Closing band: the only place the page raises its voice. */
+  .close {
+    background: var(--raised);
+    border-top: 1px solid var(--rule);
+    padding: 3.6rem 0 3.4rem;
+  }
+  .close h2 { margin-bottom: 0.8rem; }
+  .close p { color: var(--ink-soft); margin: 0 0 1.6rem; }
+  .close p b { color: var(--ink); font-weight: 620; }
+  .support { margin: 1.6rem 0 0; display: flex; align-items: center; gap: 0.8rem; flex-wrap: wrap; }
+  .support span { font-size: 0.9rem; color: var(--ink-soft); }
+  .kofi { display: inline-flex; line-height: 0; }
+  .kofi img { height: 34px; width: auto; border-radius: 6px; display: block; }
+
+  footer { border-top: 1px solid var(--rule-soft); padding: 2.6rem 0 4rem; font-size: 0.9rem; color: var(--ink-soft); }
+  footer .wrap { display: flex; flex-wrap: wrap; gap: 1.2rem 2.4rem; align-items: baseline; }
+  /* The name is Armenian and means what the app does. Set once, at size,
+     because it is the only ornament on the page that is also an explanation. */
+  .signature { font-size: 2.1rem; line-height: 1; color: var(--ink); letter-spacing: -0.01em; }
+  .signature span { color: var(--ink-soft); font-size: 0.86rem; letter-spacing: 0; display: block; margin-top: 0.5rem; }
+</style>
+<style>
+  .compare { width: 100%; border-collapse: collapse; margin: 1.4rem 0 .4rem; font-size: .97rem; }
+  .compare th, .compare td { text-align: left; vertical-align: top; padding: .75rem .9rem; border-bottom: 1px solid var(--rule); }
+  .compare thead th { font-size: .8rem; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-soft); border-bottom: 2px solid var(--ink); }
+  .compare tbody th { width: 24%; font-weight: 600; color: var(--ink); }
+  .compare td { color: var(--ink); }
+  .scroll { overflow-x: auto; }
+  .fine { color: var(--ink-soft); font-size: .9rem; }
+  .prose h2 { margin-top: 2.6rem; }
+  .prose ol, .prose ul { padding-left: 1.2rem; }
+  .prose li { margin: .35rem 0; }
+  @media (max-width: 640px) {
+    .compare, .compare tbody, .compare tr, .compare th, .compare td { display: block; width: auto; }
+    .compare thead { display: none; }
+    .compare tr { padding: .9rem 0; border-bottom: 1px solid var(--rule); }
+    .compare tbody th, .compare td { border: 0; padding: .15rem 0; width: auto; }
+    .compare td::before { content: attr(data-who); display: block; margin-top: .45rem; font-size: .72rem; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-soft); }
+  }
+</style>
+</head>
+<body>
+
+<header class="bar">
+  <div class="wrap">
+    <a class="name" href="./"><img src="apple-touch-icon.png" alt="" width="21" height="21">Griasa</a>
+    <nav>
+      <a class="optional" href="./">Overview</a>
+      <a href="https://github.com/Stari-am/griasa">Source</a>
+      <a href="https://github.com/Stari-am/griasa/releases/latest">Download</a>
+    </nav>
+  </div>
+</header>
+
+<main id="top">
+
+<section class="phase prose">
+  <div class="wrap narrow">
+    <p class="when">Griasa and Granola</p>
+    <h1>A free, local alternative to Granola for Mac</h1>
+    <p class="lede">Both record a meeting from your Mac's own audio, with no bot joining the call. They differ in where the notes live, what happens to them afterwards, and who the tool is built for. Here is the comparison, including the places where Granola is the better choice.</p>
+
+    <div class="scroll">
+    <table class="compare">
+      <thead><tr><th></th><th>Griasa</th><th>Granola</th></tr></thead>
+      <tbody>
+        <tr><th>Where your notes live</th>
+            <td data-who="Griasa">Files on your Mac, in a folder you can open. There is no Griasa server and no account.</td>
+            <td data-who="Granola">In Granola's own service, which is how its sharing links, team workspace and API work.</td></tr>
+        <tr><th>What leaves your Mac</th>
+            <td data-who="Griasa">On a new install: model downloads from Hugging Face and an update check on GitHub, nothing else. Speech is transcribed by Whisper on the Mac and the notes are written by a local model. If you choose a cloud AI provider, the text of a transcript goes to it. Audio never does.</td>
+            <td data-who="Granola">Your notes are stored in its service. Read its privacy page for how they are processed.</td></tr>
+        <tr><th>Price</th>
+            <td data-who="Griasa">Free. GPL-3.0, no licence check, nothing held back.</td>
+            <td data-who="Granola">A free plan exists. API keys and team features need its Business or Enterprise plans. See granola.ai for current prices.</td></tr>
+        <tr><th>Source code</th>
+            <td data-who="Griasa">Public. Build the same app yourself with <code>./build.sh</code>.</td>
+            <td data-who="Granola">Closed.</td></tr>
+        <tr><th>After the meeting</th>
+            <td data-who="Griasa">Promises pulled out and split into what you owe and what you are owed, a page per person, a brief before your next call with them, meetings filed into projects, a read-only local endpoint for AI assistants.</td>
+            <td data-who="Granola">Notes that combine what you typed with the transcript, templates, folders and sharing, and connectors to other tools.</td></tr>
+        <tr><th>Teams</th>
+            <td data-who="Griasa">One person's tool on one Mac. There is no shared workspace.</td>
+            <td data-who="Granola">Built for it: a team workspace, shared folders and admin controls.</td></tr>
+        <tr><th>Telling speakers apart</th>
+            <td data-who="Griasa">Your microphone and everyone else's audio are kept as two tracks, so "you" and "them" are separate. You name the others. Separating several remote voices by sound is not built yet.</td>
+            <td data-who="Granola">Has its own approach to speaker labels. Check how it handles a call like yours.</td></tr>
+        <tr><th>Platforms</th>
+            <td data-who="Griasa">macOS 14 or later.</td>
+            <td data-who="Granola">See granola.ai for current platforms.</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="fine">Facts about Granola come from its public documentation, last read on 2 December 2026, and may have changed. Griasa is not affiliated with Granola.</p>
+
+    <h2>Who should stay on Granola</h2>
+    <p>If your team shares notes, wants an admin console, or lives in Granola's integrations, Granola is built for that and Griasa is not. The same goes if you are not on a Mac. Griasa is one person's tool on one Mac.</p>
+
+    <h2>Who might prefer Griasa</h2>
+    <ul>
+      <li>You want the notes to be files you own, with no account standing between you and them.</li>
+      <li>You are in meetings where the content should not go to a vendor, and want to check that rather than take a policy's word for it.</li>
+      <li>What you owe people matters more to you than a polished summary: promises tracked across meetings, and a brief that shows the ones involving the people you are about to talk to.</li>
+      <li>You want it free, with the source to read.</li>
+    </ul>
+
+    <h2 id="import">Bringing your Granola notes over</h2>
+    <p>Import Notes has an <b>Import from Granola…</b> button. You create an API key in Granola (<i>Settings → Connectors → API keys</i>), paste it into Griasa, and your notes come in as meetings: the summary, the notes you typed yourself, who was there, dated by when the meeting was scheduled.</p>
+    <ul>
+      <li>Granola offers API keys on its Business and Enterprise plans only, and only notes with a generated summary can be read that way. There is no import from the free plan yet.</li>
+      <li>Transcripts and promise-finding are optional, and off by default, so a large import stays light.</li>
+      <li>The key is kept in your Mac's keychain and sent only to Granola. Griasa never reads Granola's files or its keychain entries.</li>
+      <li>Running the import twice skips what is already there, and an import never removes your own meetings.</li>
+    </ul>
+
+    <h2>Try it for a week</h2>
+    <p>It is free, signed and notarized, and opens with a double-click. Use it alongside Granola and see which one you open.</p>
+    <div class="actions">
+      <a class="button primary" href="https://github.com/Stari-am/griasa/releases/latest">Download for macOS</a>
+      <a class="button quiet" href="https://github.com/Stari-am/griasa">Read the source</a>
+      <a class="button quiet" href="./">What else it does</a>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <p class="signature" lang="hy">գրի ասա<span lang="en">Armenian: "write", "say".</span></p>
+    <p style="margin:0">Built by Hayk Sargsyan<br><a href="mailto:hayk@stari.am">hayk@stari.am</a> · <a href="https://stari.am">stari.am</a></p>
+  </div>
+</footer>
+
+</body>
+</html>

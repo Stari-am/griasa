@@ -137,15 +137,26 @@ final class CommitmentStore: ObservableObject {
         for index in commitments.indices
         where wanted.contains(commitments[index].id) && commitments[index].owner != owner {
             commitments[index].owner = owner
+            commitments[index].edited = true
             touched += 1
         }
         if touched > 0 { save() }
         return touched
     }
 
+    /// Rebuilt notes: swaps this meeting's untouched promises for `incoming`
+    /// (see `PromiseReplacement`). Returns how many were added.
+    @discardableResult
+    func replace(forEntry id: UUID, with incoming: [Commitment]) -> Int {
+        let plan = PromiseReplacement.plan(existing: commitments, entryID: id, incoming: incoming)
+        commitments.removeAll { plan.remove.contains($0.id) }
+        commitments.insert(contentsOf: plan.add, at: 0)
+        if !plan.remove.isEmpty || !plan.add.isEmpty { save() }
+        return plan.add.count
+    }
+
     static func normalize(_ text: String) -> String {
-        text.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
-            .replacingOccurrences(of: ".", with: "")
+        PromiseReplacement.normalized(text)
     }
 
     private func load() {
@@ -242,7 +253,8 @@ enum CommitmentExtractor {
     ///   can be weeks old, and a promise from last month must not look new.
     static func extract(markdown: String, participants: [String], myName: String,
                         sourceTitle: String, sourceEntryID: UUID?,
-                        meetingDate: Date = Date(), requireLocal: Bool = false) async throws -> Int {
+                        meetingDate: Date = Date(), requireLocal: Bool = false,
+                        replacingEntry: Bool = false) async throws -> Int {
         // The words that were actually said are on disk next to the notes; a
         // long meeting on a local model reads them, part by part, instead of
         // the notes. Only looked up when it can matter.
@@ -271,7 +283,12 @@ enum CommitmentExtractor {
             markdown: markdown, rawTranscript: raw ?? entryPath.flatMap(MeetingTranscriber.rawTranscript(besideNotes:)),
             participants: participants, myName: myName, sourceTitle: sourceTitle,
             sourceEntryID: sourceEntryID, meetingDate: meetingDate, requireLocal: requireLocal,
-            promises: found.commitments.map(\.text))
+            promises: found.commitments.map(\.text), replacingEntry: replacingEntry)
+        if replacingEntry, let entryID = sourceEntryID {
+            return await MainActor.run {
+                withAnimation(.snappy) { CommitmentStore.shared.replace(forEntry: entryID, with: found.commitments) }
+            }
+        }
         guard !found.commitments.isEmpty else { return 0 }
 
         return await MainActor.run {

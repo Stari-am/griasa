@@ -126,5 +126,41 @@ do {
     }
 }
 
+// Replacing a meeting's promises when its notes are rebuilt.
+do {
+    let entry = UUID(), other = UUID()
+    func p(_ text: String, _ e: UUID?, done: Bool = false) -> Commitment {
+        Commitment(text: text, owner: "Petrov", isMine: false, sourceTitle: "M", sourceEntryID: e, done: done)
+    }
+    let untouched = p("Send the deck", entry)
+    let isDone = p("Pay the invoice", entry, done: true)
+    var reviewed = p("Book the room", entry); reviewed.reviewedAt = Date()
+    var suggested = p("Call legal", entry); suggested.suggestedDoneQuote = "I called them"
+    var reassigned = p("Draft the spec", entry); reassigned.edited = true
+    let foreign = p("Send the deck", other)
+    let existing = [untouched, isDone, reviewed, suggested, reassigned, foreign]
+    let plan = PromiseReplacement.plan(existing: existing, entryID: entry, incoming: [p("Something new", entry)])
+    check(plan.remove == [untouched.id],
+          rule: "only untouched promises of the rebuilt meeting are removed",
+          meaning: "done, reviewed, closure-suggested and edited promises are the user's work; other meetings' promises are not this rebuild's business",
+          saw: "\(plan.remove.count) removed")
+    check(plan.add.map(\.text) == ["Something new"],
+          rule: "new promises are added", meaning: "the rebuilt notes' promises replace the removed ones", saw: "\(plan.add.map(\.text))")
+    let again = PromiseReplacement.plan(existing: existing, entryID: entry,
+        incoming: [p("pay the invoice.", entry), p("Book the room", entry), p("Draft the spec", entry), p("Send the deck", entry)])
+    check(again.add.map(\.text) == ["Send the deck"],
+          rule: "an incoming promise matching a kept one of the same meeting is not added",
+          meaning: "a closed promise must never come back after a rebuild; an untouched one is removed and re-added",
+          saw: "\(again.add.map(\.text))")
+    check(!untouched.isTouched && isDone.isTouched && reviewed.isTouched && suggested.isTouched && reassigned.isTouched,
+          rule: "isTouched is done, reviewed, closure suggested or edited", meaning: "it decides what a rebuild may remove", saw: "")
+    let old = #"[{"text":"x","owner":"A","isMine":true,"sourceTitle":"t"}]"#
+    let oldItem = (try? decoder.decode([Commitment].self, from: Data(old.utf8)))?.first
+    check(oldItem?.edited == false, rule: "a promise saved before the edited flag decodes as not edited",
+          meaning: "old files must still load", saw: "\(String(describing: oldItem?.edited))")
+    let rt = (try? encoder.encode(reassigned)).flatMap { try? decoder.decode(Commitment.self, from: $0) }
+    check(rt?.edited == true, rule: "the edited flag survives save and load", meaning: "else a rebuild would delete an edited promise", saw: "")
+}
+
 return failures
 }

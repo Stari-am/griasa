@@ -137,3 +137,172 @@ expect(pickName("plan", templates: [MeetingTemplate.general, b, a]), "B", .title
 
 return failures
 }
+
+/// The notes pipeline's prompts, filled the way `aiFormat` and `LongMeetingNotes` fill them.
+func runTemplatePipelineChecks() -> Int {
+var failures = 0
+
+func check(_ passed: Bool, rule: String, meaning: String, saw: String) {
+    if passed { return }
+    failures += 1
+    print("""
+
+    ✗ \(rule)
+      why it matters: \(meaning)
+      what happened:  \(saw)
+    """)
+}
+
+// The shipped meetingNotes prompt as it was before templates, placeholders for the
+// speaker and note rules left in.
+let before = """
+    You turn raw meeting transcripts into polished meeting notes. The input is an \
+    automatically merged transcript of two audio tracks. {{speakerRules}}{{noteRules}} Timestamps mark \
+    30-second chunks, so adjacent lines from the same speaker often belong together and \
+    speech recognition errors are common — fix obvious mis-transcriptions from context.
+
+    Language rules:
+    - The meeting may be in any language and may switch languages; write the notes and \
+    cleaned transcript in the language that dominates the conversation. Never translate \
+    the content into another language.
+    - Speakers often mix in English technology and crypto terms (GitHub, deploy, staking, \
+    jetton, seed phrase, mainnet…). Keep those terms in English exactly as spoken — do not \
+    translate or transliterate them — and fix ones the recognizer mangled or transliterated \
+    phonetically (e.g. "гит хаб" → "GitHub", "стейкинг" → "staking" when clearly the English \
+    term was meant as a term of art).
+
+    Produce a Markdown document with exactly these sections:
+    # Meeting notes — <infer a short title>
+    ## Summary            (3-6 sentences)
+    ## Key points         (bulleted)
+    ## Action items       (bulleted, with owner "You"/"Them" when clear; write "None" if there are none)
+    ## Transcript         (cleaned dialogue with "**Speaker:**" labels per the speaker rules above, \
+    merge consecutive lines from one speaker, keep a [mm:ss] timestamp roughly every few minutes)
+
+    Do not invent content that is not supported by the transcript.
+    """
+let general = MeetingTemplate.general
+let notes = Prompts.shippedText(.meetingNotes)
+let filledGeneral = notes.filling(Prompts.notesFill(template: general, previous: nil, includeTranscript: true))
+check(filledGeneral == before,
+      rule: "General with no previous meeting fills meetingNotes to exactly today's prompt",
+      meaning: "existing users' notes must not change at all with General",
+      saw: filledGeneral)
+check(filledGeneral == notes.filling(Prompts.notesFill(template: general, previous: "  \n", includeTranscript: true)),
+      rule: "an empty previous-meeting input is the same as none",
+      meaning: "a blank block would add an empty PREVIOUS MEETING to the prompt",
+      saw: "differs")
+for line in ["## Summary            (3-6 sentences)", "## Key points         (bulleted)",
+             "## Action items       (bulleted, with owner \"You\"/\"Them\" when clear; write \"None\" if there are none)",
+             "## Transcript         (cleaned dialogue"] {
+    check(filledGeneral.contains(line), rule: "filled General prompt keeps the line \(line)",
+          meaning: "General is today's notes", saw: filledGeneral)
+}
+let set = MeetingTemplate.shippedSet
+let interview = set.first { $0.name == "Interview" }!
+let previousBlock = "PREVIOUS MEETING\nThese items and notes are from the previous meeting on 2026-12-01, not from this one.\n\nItems from the previous meeting:\n- Promise: send the deck (owner: Them)\n"
+for t in set {
+    for prev in [nil, previousBlock] {
+        for full in [true, false] {
+            let fill = Prompts.notesFill(template: t, previous: prev, includeTranscript: full)
+            let filled = notes.filling(fill)
+            check(!filled.contains("{{sections}}") && !filled.contains("{{previous}}") && !filled.contains("{{transcriptLine}}"),
+                  rule: "\(t.name): no template placeholder reaches the model (previous \(prev != nil), transcript \(full))",
+                  meaning: "a literal {{sections}} would leave the model without sections",
+                  saw: filled)
+            check(filled.contains(t.sections(withSinceLastTime: prev != nil)),
+                  rule: "\(t.name): the prompt carries the template's sections (previous \(prev != nil))",
+                  meaning: "the notes are built from the chosen template",
+                  saw: filled)
+            check(filled.contains("PREVIOUS MEETING") == (prev != nil),
+                  rule: "\(t.name): the PREVIOUS MEETING block is there exactly when given",
+                  meaning: "Since last time needs it, and without it must not be asked for",
+                  saw: filled)
+            check(filled.contains("## Transcript") == full,
+                  rule: "\(t.name): ## Transcript is asked for only when the transcript is rebuilt (\(full))",
+                  meaning: "a notes-only rebuild keeps the transcript under them as it was",
+                  saw: filled)
+        }
+    }
+}
+let notesOnly = notes.filling(["sections": general.sections(withSinceLastTime: false), "previous": "", "transcriptLine": "",
+                                "speakerRules": "", "noteRules": ""])
+check(!notesOnly.contains("## Transcript") && !notesOnly.contains("{{"),
+      rule: "filled with an empty transcriptLine the prompt has no ## Transcript",
+      meaning: "a rebuild of the notes alone must not ask for the transcript",
+      saw: notesOnly)
+
+let reduce = Prompts.shippedText(.meetingReduce)
+let reduceInterview = reduce.filling(Prompts.reduceFill(template: interview, previous: nil)).filling(["speakerRules": ""])
+for block in interview.blocks {
+    check(reduceInterview.contains("## \(block.heading)"),
+          rule: "the merge prompt for Interview asks for \(block.heading)",
+          meaning: "a long meeting gets the same template as a short one",
+          saw: reduceInterview)
+}
+check(!reduceInterview.contains("{{sections}}") && !reduceInterview.contains("{{"),
+      rule: "the merge prompt has no placeholder left",
+      meaning: "a literal {{sections}} would leave the model without sections",
+      saw: reduceInterview)
+check(reduceInterview.contains("no others") && !reduceInterview.contains("Since last time"),
+      rule: "the merge prompt keeps \"no others\" and has no Since last time without a previous meeting",
+      meaning: "the merged notes have exactly the template's sections",
+      saw: reduceInterview)
+check(reduce.filling(Prompts.reduceFill(template: interview, previous: previousBlock)).contains("## Since last time"),
+      rule: "the merge prompt asks for Since last time when there is a previous meeting",
+      meaning: "long meetings get Since last time too",
+      saw: "missing")
+check(Prompts.reduceInput(parts: ["P1", "P2"], previous: previousBlock, instructions: "INSTR")
+        == "P1\n\nP2\n\n" + previousBlock.trimmingCharacters(in: .whitespacesAndNewlines) + "\n\nINSTR"
+      && Prompts.reduceInput(parts: ["P1"], previous: nil, instructions: "INSTR") == "P1\n\nINSTR",
+      rule: "the previous block sits between the parts and the merge instructions",
+      meaning: "the instructions stay last, where the engine rereads them",
+      saw: Prompts.reduceInput(parts: ["P1", "P2"], previous: previousBlock, instructions: "INSTR"))
+
+// A user's own prompt without the new placeholders still works.
+let custom = "My own notes prompt. {{speakerRules}}"
+check(custom.filling(Prompts.notesFill(template: interview, previous: previousBlock, includeTranscript: false)) == custom,
+      rule: "an override without the new placeholders is left as written",
+      meaning: "people who edited Griasa Prompts.json keep their prompt",
+      saw: custom.filling(Prompts.notesFill(template: interview, previous: previousBlock, includeTranscript: false)))
+
+// The template marker.
+let id = UUID()
+for name in ["General", "Customer / user interview", "Еженедельный синк — команда"] {
+    let line = TemplateMarker.line(id: id, name: name)
+    check(line == "<!-- griasa-template: \(id.uuidString) \(name) -->",
+          rule: "the marker line has the fixed shape", meaning: "older builds and people read it", saw: line)
+    let parsed = TemplateMarker.parse(from: "# Meeting notes — X\n\n## Summary\nS\n\n" + line + "\n\n## Transcript\n\nT\n")
+    check(parsed?.id == id && parsed?.name == name,
+          rule: "the marker round-trips for \(name)", meaning: "a template change restores the chosen template",
+          saw: "\(String(describing: parsed))")
+}
+check(TemplateMarker.parse(from: "# Meeting notes — X\n\n## Summary\nS\n\n## Transcript\n\nT\n") == nil,
+      rule: "no marker parses to nil", meaning: "a file without it restores as General", saw: "not nil")
+check(TemplateMarker.parse(from: "# Meeting notes — X\n\n## Summary\nS\n\n## Transcript\n\n" + TemplateMarker.line(id: id, name: "Interview") + "\n") == nil,
+      rule: "a marker inside the transcript is ignored", meaning: "only the notes part says which template made them", saw: "parsed")
+check(TemplateMarker.line(id: id, name: "a -->\nb").components(separatedBy: "-->").count == 2
+      && !TemplateMarker.line(id: id, name: "a -->\nb").contains("\n"),
+      rule: "a name cannot close the comment early or break the line",
+      meaning: "the marker must stay one hidden line", saw: TemplateMarker.line(id: id, name: "a -->\nb"))
+
+let other = UUID()
+let modelOutput = "# Meeting notes — X\n\n## Summary\nS\n" + TemplateMarker.line(id: other, name: "Fake") + "\n\n## Action items\nNone\n\n## Transcript\n\n**You:** hi\n"
+let stamped = TemplateMarker.stamped(modelOutput, id: id, name: "Interview")
+check(stamped == "# Meeting notes — X\n\n## Summary\nS\n\n## Action items\nNone\n" + TemplateMarker.line(id: id, name: "Interview") + "\n\n## Transcript\n\n**You:** hi\n",
+      rule: "the marker is the last line of the notes, any model-made marker removed, transcript untouched",
+      meaning: "one marker, right before ## Transcript", saw: stamped)
+check(TemplateMarker.stamped("# N\n\n## Summary\nS\n", id: id, name: "General") == "# N\n\n## Summary\nS\n" + TemplateMarker.line(id: id, name: "General") + "\n",
+      rule: "without a transcript the marker ends the file", meaning: "R2", saw: TemplateMarker.stamped("# N\n\n## Summary\nS\n", id: id, name: "General"))
+check(TemplateMarker.stamped(stamped, id: id, name: "Interview") == stamped,
+      rule: "stamping twice gives one marker", meaning: "a rebuild must not stack markers", saw: TemplateMarker.stamped(stamped, id: id, name: "Interview"))
+check(NotesSplice.replacingNotes(in: stamped, with: TemplateMarker.stamped("# Y\n\n## Summary\nZ\n", id: other, name: "1-1"))
+        == "# Y\n\n## Summary\nZ\n" + TemplateMarker.line(id: other, name: "1-1") + "\n\n## Transcript\n\n**You:** hi\n",
+      rule: "a notes-only rebuild keeps the transcript and carries the new marker",
+      meaning: "a template change replaces only the notes", saw: "differs")
+let summaryLines = stamped.components(separatedBy: "\n")
+check(summaryLines.first == "# Meeting notes — X" && TemplateMarker.parse(from: stamped)?.name == "Interview",
+      rule: "the title line is unaffected by the marker", meaning: "History titles come from the first # line", saw: stamped)
+
+return failures
+}

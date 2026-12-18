@@ -27,7 +27,8 @@ enum LongMeetingNotes {
     static func make(raw: String, participants: [String], myName: String, hasNotes: Bool,
                      allowCloudFallback: Bool = true, requireLocal: Bool = false,
                      config: LLMConfig? = nil, meetingDate: Date = Date(),
-                     timeout: TimeInterval = 300) async throws -> Output {
+                     timeout: TimeInterval = 300, template: MeetingTemplate = .general,
+                     previous: String? = nil) async throws -> Output {
         let limit = (config ?? LLMConfig.current()).contextCharLimit
         let chunks = TranscriptChunker.chunks(raw, maxChars: TranscriptChunker.chunkSize(contextCharLimit: limit))
         let system = Prompts.text(.longMeetingSystem)
@@ -125,10 +126,11 @@ enum LongMeetingNotes {
 
         // All the parts' notes in one request when they fit; otherwise merged in
         // groups first, and the groups' notes merged again.
-        let reduce = Prompts.text(.meetingReduce).filling(["speakerRules": speakerRules]) + language
+        let reduce = Prompts.text(.meetingReduce).filling(["speakerRules": speakerRules])
+            .filling(Prompts.reduceFill(template: template, previous: previous)) + language
         func merge(_ parts: [String]) async throws -> String {
             let reply = try await AIFormatter.complete(
-                system: system, user: parts.joined(separator: "\n\n") + "\n\n" + reduce,
+                system: system, user: Prompts.reduceInput(parts: parts, previous: previous, instructions: reduce),
                 tier: .smart, maxTokens: 6000, timeout: timeout,
                 allowCloudFallback: false, requireLocal: requireLocal, config: config)
             return LongMeetingMap.withoutTranscript(reply)

@@ -31,3 +31,42 @@ enum NotesSplice {
         return String(text[..<end]) + "\n"
     }
 }
+
+/// The hidden last line of the notes part naming the template that made them:
+/// `<!-- griasa-template: <uuid> <name> -->`. A file without one restores as General.
+enum TemplateMarker {
+    static func line(id: UUID, name: String) -> String {
+        var clean = name.components(separatedBy: .newlines).joined(separator: " ")
+        while clean.contains("-->") { clean = clean.replacingOccurrences(of: "-->", with: "->") }
+        return "<!-- griasa-template: \(id.uuidString) \(clean.trimmingCharacters(in: .whitespaces)) -->"
+    }
+
+    /// The last marker in the notes part; one inside the transcript is ignored.
+    static func parse(from markdown: String) -> (id: UUID, name: String)? {
+        var found: (id: UUID, name: String)?
+        for raw in NotesSplice.notesPart(of: markdown).components(separatedBy: "\n") {
+            if let hit = match(raw) { found = hit }
+        }
+        return found
+    }
+
+    /// The markdown with any marker in its notes part removed and this one written
+    /// as the notes' last line, right before `## Transcript` (or at the end).
+    static func stamped(_ markdown: String, id: UUID, name: String) -> String {
+        let notes = NotesSplice.notesPart(of: markdown)
+            .components(separatedBy: "\n").filter { match($0) == nil }.joined(separator: "\n")
+        let marked = NotesSplice.notesPart(of: notes) + line(id: id, name: name) + "\n"
+        return NotesSplice.replacingNotes(in: markdown, with: marked)
+    }
+
+    private static let pattern = #"^\s*<!-- griasa-template: ([0-9A-Fa-f-]{36})(?: (.*?))? -->\s*$"#
+
+    private static func match(_ line: String) -> (id: UUID, name: String)? {
+        guard let regex = try? NSRegularExpression(pattern: pattern),
+              let m = regex.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)),
+              let idRange = Range(m.range(at: 1), in: line),
+              let id = UUID(uuidString: String(line[idRange])) else { return nil }
+        let name = Range(m.range(at: 2), in: line).map { String(line[$0]) } ?? ""
+        return (id, name)
+    }
+}

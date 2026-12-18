@@ -201,7 +201,7 @@ enum Prompts {
         case .meetingNotes:
             return """
             You turn raw meeting transcripts into polished meeting notes. The input is an \
-            automatically merged transcript of two audio tracks. {{speakerRules}}{{noteRules}} Timestamps mark \
+            automatically merged transcript of two audio tracks. {{speakerRules}}{{noteRules}}{{previous}} Timestamps mark \
             30-second chunks, so adjacent lines from the same speaker often belong together and \
             speech recognition errors are common — fix obvious mis-transcriptions from context.
 
@@ -217,11 +217,8 @@ enum Prompts {
 
             Produce a Markdown document with exactly these sections:
             # Meeting notes — <infer a short title>
-            ## Summary            (3-6 sentences)
-            ## Key points         (bulleted)
-            ## Action items       (bulleted, with owner "You"/"Them" when clear; write "None" if there are none)
-            ## Transcript         (cleaned dialogue with "**Speaker:**" labels per the speaker rules above, \
-            merge consecutive lines from one speaker, keep a [mm:ss] timestamp roughly every few minutes)
+            {{sections}}
+            {{transcriptLine}}
 
             Do not invent content that is not supported by the transcript.
             """
@@ -410,11 +407,11 @@ enum Prompts {
             Merge them into one set of meeting notes, in the language that dominates them. \
             Produce a Markdown document with exactly these sections and no others:
             # Meeting notes — <infer a short title>
-            ## Summary            (3-6 sentences covering the whole meeting, beginning to end)
-            ## Key points         (bulleted, merged, in the order they came up)
-            ## Action items       (bulleted, with owner when clear; write "None" if there are none)
+            {{sections}}
 
             Rules:
+            - The Summary covers the whole meeting, beginning to end. Every section is merged \
+            across the parts, in the order things came up.
             - Merge duplicates: the same point or promise reported by two parts appears once.
             - Action items: every item listed under "Actions" in the parts must be in Action items. \
             Drop one only when another entry is the same task; never drop one to make the list shorter.
@@ -537,6 +534,46 @@ enum Prompts {
         }
     }
     // swiftlint:enable function_body_length
+}
+
+extension Prompts {
+    /// The shipped wording, ignoring any override (for the checks).
+    static func shippedText(_ key: Key) -> String { shipped(key) }
+
+    /// The `## Transcript` line of `.meetingNotes`, asked for only when the transcript is rebuilt too.
+    static let meetingTranscriptLine = """
+    ## Transcript         (cleaned dialogue with "**Speaker:**" labels per the speaker rules above, \
+    merge consecutive lines from one speaker, keep a [mm:ss] timestamp roughly every few minutes)
+    """
+
+    /// A PREVIOUS MEETING block worth sending, or nil when there is none or it is blank.
+    static func usablePrevious(_ previous: String?) -> String? {
+        guard let text = previous?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return nil }
+        return text
+    }
+
+    /// The template values of `.meetingNotes`. General with no previous meeting gives today's prompt exactly.
+    static func notesFill(template: MeetingTemplate, previous: String?, includeTranscript: Bool) -> [String: String] {
+        let prev = usablePrevious(previous)
+        return [
+            "sections": template.sections(withSinceLastTime: prev != nil),
+            "previous": prev.map { "\n\n" + $0 + "\n\n" } ?? "",
+            "transcriptLine": includeTranscript ? meetingTranscriptLine : "",
+        ]
+    }
+
+    /// The template values of `.meetingReduce`.
+    static func reduceFill(template: MeetingTemplate, previous: String?) -> [String: String] {
+        ["sections": template.sections(withSinceLastTime: usablePrevious(previous) != nil)]
+    }
+
+    /// What the merge request reads: the parts' notes, the previous meeting, then the instructions last.
+    static func reduceInput(parts: [String], previous: String?, instructions: String) -> String {
+        var pieces = parts
+        if let prev = usablePrevious(previous) { pieces.append(prev) }
+        pieces.append(instructions)
+        return pieces.joined(separator: "\n\n")
+    }
 }
 
 extension String {

@@ -373,6 +373,15 @@ Everything lives in a single floating **hub window with tabs**: action results, 
 ### Speaker names
 Set *Your name* and enable *Ask who was on the call* (Settings → Meetings). When a recording stops, Griasa asks which known people took part (roster is remembered) plus any new names, and the model attributes the transcript to real names — using conversational cues like self-introductions and people addressing each other by name — instead of generic "You"/"Them". This is content-based attribution (the two tracks are mic vs. everything-else, not per-speaker audio), so it's most accurate with the roster provided.
 
+### Meeting templates and "Since last time"
+Meeting notes follow a template. Thirteen ship (General is the notes as before; the rest: 1-1, Interview, Team status sync, Introduction, Goals / KPI review, Partner / vendor call, Release readiness / daily, Sales call, Customer / user interview, Retrospective, Decision / design review, Investor / board). The post-call "who was on the call?" screen has a **Notes template** picker with the reason shown under it (the calendar title, "same as last time", two people); with that question off, the calendar picks. Pressing **Transcribe** remembers the choice for that recurring series.
+
+A template can add **Since last time**: what happened to the previous meeting's open promises, decisions and open questions, marked done / moved / not raised with a quote from this meeting. The previous meeting is the last one in the same recurring calendar series, else the last one with exactly the same people within 60 days, else no block.
+
+In History, the template menu rebuilds only the notes with another template; the transcript is kept. **Restore previous version** brings back the notes you had (one level). Promises you already closed or edited stay; untouched ones are replaced. Edit, add, duplicate and reset templates in Settings → AI & Actions → Meeting templates.
+
+Limits: meetings recorded before this version link to a previous meeting by the same people only, not by series; the previous version is one level deep; imported notes and chats keep the General notes.
+
 ### Meeting recording + AI transcription
 - Menu bar → **Start Recording** (or enable *Start recording when Griasa launches* in Settings for always-on capture).
 - When you **stop** a recording, Griasa automatically:

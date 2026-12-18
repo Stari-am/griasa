@@ -74,6 +74,12 @@ first step.
 - *Where:* the menu → Record a meeting.
 - *First step:* allow the microphone and screen recording.
 
+**Meeting templates**
+- *Line:* Notes shaped for the kind of meeting you had.
+- *Description:* Thirteen templates ship: General (the notes as before), 1-1, Interview, Team status sync, Introduction, Goals / KPI review, Partner / vendor call, Release readiness / daily, Sales call, Customer / user interview, Retrospective, Decision / design review and Investor / board. The post-call screen shows the pick and why: the calendar title, "same as last time", or two people; with the question off, the calendar decides. Pressing Transcribe makes Griasa remember the choice for that recurring series. A template can add "Since last time": what happened to the previous meeting's open promises, decisions and open questions, as done, moved or not raised, with the words from this meeting. The previous meeting is the last in the same calendar series, else the last with exactly the same people in 60 days, else there is no block. In History you can change a meeting's template: only the notes are rebuilt, the transcript stays, and Restore previous version undoes it (one level). Promises you closed or edited stay; untouched ones are replaced. Meetings recorded before this version link by the same people only, not by series; imported notes and chats keep the General notes.
+- *Where:* the post-call screen, History, Settings → AI & Actions → Meeting templates (edit, add, duplicate, reset).
+- *First step:* record a meeting and look at the template under the names.
+
 **Promises (Commitments)**
 - *Line:* Who promised what, by when — taken from every meeting.
 - *Description:* Promises are taken from each meeting and split into what you owe and what you are owed, each with the words it came from. A later conversation can propose closing one, but only by quoting the sentence that says it is done; nothing closes itself. Old promises without a date get asked about, because nothing else would bring them back.

@@ -243,10 +243,17 @@ enum CommitmentExtractor {
         var unreadable = 0
     }
 
+    /// Thrown by a replacing `extract` whose run was not clean enough to replace
+    /// anything: the meeting's promises and decisions were left as they were.
+    static let notReplaced = NSError(domain: "Griasa", code: 12, userInfo: [
+        NSLocalizedDescriptionKey: "some of the model's replies could not be read, so the previous ones were kept"
+    ])
+
     /// Extracts commitments and adds the genuinely new ones to the store,
     /// returning how many were added. Throws on a provider error so callers on
     /// the typing/UI path can report it (the account alert fires via
     /// AIFormatter); the background auto-extract calls this with `try?`.
+    /// With `replacingEntry`, a run not clean enough to replace throws `notReplaced`.
     @discardableResult
     /// - Parameter meetingDate: when the conversation happened. "By Friday" is
     ///   resolved from it, and each promise is dated by it — for a meeting
@@ -288,9 +295,12 @@ enum CommitmentExtractor {
             replacingEntry: replacingEntry
                 && PromiseReplacement.shouldReplace(requests: found.requests, unreadable: found.unreadable))
         if replacingEntry {
-            // Only a clean, non-empty-handed run may replace; otherwise leave the store alone.
+            // Only a clean, non-empty-handed run may replace; otherwise leave the
+            // store alone and say so, so nobody reads "nothing found" into it.
             guard let entryID = sourceEntryID,
-                  PromiseReplacement.shouldReplace(requests: found.requests, unreadable: found.unreadable) else { return 0 }
+                  PromiseReplacement.shouldReplace(requests: found.requests, unreadable: found.unreadable) else {
+                throw notReplaced
+            }
             return await MainActor.run {
                 withAnimation(.snappy) { CommitmentStore.shared.replace(forEntry: entryID, with: found.commitments) }
             }

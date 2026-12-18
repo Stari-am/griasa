@@ -144,6 +144,9 @@ private struct DetailPane: View {
     @State private var aiStatus = ""
 
     private var isWorking: Bool { store.working.contains(entry.id) }
+    /// The notes as the reader sees and takes them: the template marker is an
+    /// HTML comment for the app, so it is left out of the view, copies and exports.
+    private var shareable: String { TemplateMarker.stripped(entry.text) }
     /// The raw fallback transcript is written when there was no provider — its
     /// telltale header means this meeting was never actually summarized.
     private var needsSummary: Bool {
@@ -182,8 +185,7 @@ private struct DetailPane: View {
                 // Rendered, not raw: the app writes Markdown, so showing "##"
                 // to the person reading their own meeting notes is a leak of
                 // the format. Copy and Export still hand over the source.
-                // The template marker is an HTML comment for the app, not the reader.
-                MarkdownText(text: TemplateMarker.stripped(entry.text))
+                MarkdownText(text: shareable)
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -194,21 +196,21 @@ private struct DetailPane: View {
             HStack {
                 Button("Copy") {
                     NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(entry.text, forType: .string)
+                    NSPasteboard.general.setString(shareable, forType: .string)
                 }
                 Button("Copy Rich Text") {
-                    Exporter.copyRichText(markdown: entry.text)
+                    Exporter.copyRichText(markdown: shareable)
                 }
                 Menu("Export…") {
                     ForEach(Exporter.Format.allCases) { format in
                         Button(format.rawValue) {
-                            Exporter.save(title: entry.title, markdown: entry.text, format: format)
+                            Exporter.save(title: entry.title, markdown: shareable, format: format)
                         }
                     }
                 }
                 .frame(width: 110)
                 Button("Insert") {
-                    let text = entry.text
+                    let text = shareable
                     Task { @MainActor in
                         try? await Task.sleep(nanoseconds: 250_000_000)
                         TextInserter.insert(text)

@@ -156,10 +156,17 @@ enum PromiseReplacement {
         -> (remove: Set<UUID>, add: [Commitment]) {
         let mine = existing.filter { $0.sourceEntryID == entryID }
         let remove = Set(mine.filter { !$0.isTouched }.map(\.id))
-        let kept = Set(mine.filter(\.isTouched).map { normalized($0.text) })
-        var seen = kept
+        let touched = mine.filter(\.isTouched)
+        var seen = Set(touched.map { normalized($0.text) })
+        // The rebuilt notes' model words a promise its own way: a reworded copy
+        // of a touched one (same owner, near-same words or quote) is that one.
+        let touchedSeen = touched.map { PromiseDuplicate.entry(text: $0.text, owner: $0.owner, quote: $0.sourceQuote) }
         var add: [Commitment] = []
-        for item in incoming where seen.insert(normalized(item.text)).inserted { add.append(item) }
+        for item in incoming where seen.insert(normalized(item.text)).inserted {
+            guard !PromiseDuplicate.isDuplicate(text: item.text, owner: item.owner, quote: item.sourceQuote,
+                                                of: touchedSeen) else { continue }
+            add.append(item)
+        }
         return (remove, add)
     }
 }

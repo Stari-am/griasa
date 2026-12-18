@@ -258,12 +258,16 @@ final class HistoryStore: ObservableObject {
     ///     collects them next time.
     ///   - requireLocal: true for the catch-up: every request goes only to the
     ///     model on this Mac (see `AIFormatter.complete`).
+    ///   - replacePromises: false for the catch-up, which adds as it always has:
+    ///     a meeting it summarizes for the first time has nothing to replace, and
+    ///     one unreadable part must not cost every promise found.
     ///
     /// Promises collected here, by any caller, settle the meeting in the
     /// catch-up queue, so the catch-up never collects them a second time.
     func reprocessMeeting(_ entry: HistoryEntry, template picked: MeetingTemplate? = nil,
                           allowCloudFallback: Bool = true,
-                          requireExtraction: Bool = false, requireLocal: Bool = false) async -> String {
+                          requireExtraction: Bool = false, requireLocal: Bool = false,
+                          replacePromises: Bool = true) async -> String {
         guard entry.kind == .meeting, let path = entry.filePath else {
             return "Only meeting recordings can be re-summarized."
         }
@@ -280,7 +284,8 @@ final class HistoryStore: ObservableObject {
         let templates = MeetingTemplateStore.shared
         let template = picked ?? templates.template(id: entry.templateID)
             ?? templates.template(id: MeetingTemplate.generalID) ?? .general
-        let seriesKey = seriesKey(for: entry)
+        // Only a series memory write or a "Since last time" lookup needs the series.
+        let seriesKey = picked != nil || template.sinceLastTime ? seriesKey(for: entry) : entry.seriesKey
         let notesURL = URL(fileURLWithPath: path)
         let previous = AppState.sinceLastTimeInput(
             template: template, meetingDate: entry.date, seriesKey: seriesKey,
@@ -300,21 +305,23 @@ final class HistoryStore: ObservableObject {
             // A template chosen here is an explicit choice: the series' next
             // meeting starts from it.
             if picked != nil, let seriesKey { templates.remember(template.id, forSeries: seriesKey) }
-            var added = 0
+            let count: Int
             do {
-                added = try await CommitmentExtractor.extract(
+                count = try await CommitmentExtractor.extract(
                     markdown: markdown, participants: participants, myName: myName,
                     sourceTitle: title, sourceEntryID: entry.id, meetingDate: entry.date,
-                    requireLocal: requireLocal, replacingEntry: true)
+                    requireLocal: requireLocal, replacingEntry: replacePromises)
+                // Only after a clean extraction: a refused or failed one is still owed.
                 LocalModelSetup.shared.promisesCollected(entry.id)
             } catch {
                 if requireExtraction {
                     return "✗ Summary rebuilt, but promises could not be collected: \(error.localizedDescription)"
                 }
+                return "✓ Summary rebuilt · promises not refreshed: \(error.localizedDescription)"
             }
-            return added > 0
-                ? "✓ Summary rebuilt · \(added) commitment\(added == 1 ? "" : "s") added"
-                : "✓ Summary rebuilt"
+            guard count > 0 else { return "✓ Summary rebuilt" }
+            // Replacing re-adds the meeting's open promises, so "added" would overstate it.
+            return "✓ Summary rebuilt · \(count) commitment\(count == 1 ? "" : "s")" + (replacePromises ? "" : " added")
         } catch {
             return "✗ \(error.localizedDescription)"
         }
@@ -362,7 +369,7 @@ final class HistoryStore: ObservableObject {
                 myName: ParticipantRoster.shared.myName, sourceTitle: title,
                 sourceEntryID: entry.id, meetingDate: entry.date, replacingEntry: true)
             return added > 0
-                ? "✓ Previous version restored · \(added) commitment\(added == 1 ? "" : "s") added"
+                ? "✓ Previous version restored · \(added) commitment\(added == 1 ? "" : "s")"
                 : "✓ Previous version restored"
         } catch {
             return "✓ Previous version restored · promises not refreshed: \(error.localizedDescription)"
@@ -391,9 +398,16 @@ final class HistoryStore: ObservableObject {
         if let key = entry.seriesKey { return key }
         guard let path = entry.filePath else { return nil }
         let folder = URL(fileURLWithPath: path).deletingLastPathComponent()
+        func modified(_ name: String) -> Date? {
+            try? folder.appendingPathComponent(name)
+                .resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+        }
+        let audioEnd = ["microphone.caf", "system-audio.caf"].compactMap(modified).max()
         // The folder name is when the recording started; the entry's date is
         // when its notes were made, so without the name, the hour before that.
-        let window = AppState.window(of: folder) ?? entry.date.addingTimeInterval(-3600)...entry.date
+        let window = SinceLastTime.recordingWindow(folderName: folder.lastPathComponent, audioEnd: audioEnd,
+                                                   rawEnd: modified("transcript-raw.txt"))
+            ?? entry.date.addingTimeInterval(-3600)...entry.date
         guard let event = ParticipantsPrompt.event(for: window),
               let key = SinceLastTime.seriesKey(seriesID: event.seriesID, title: event.title)
         else { return nil }

@@ -36,6 +36,23 @@ enum SinceLastTime {
         return out
     }
 
+    /// Longest stretch an old recording's calendar lookup may cover.
+    static let lookupCap: TimeInterval = 4 * 3_600
+
+    /// When an old recording ran, for finding its calendar event: from the start
+    /// the recorder put in the folder name to when its audio (else its raw
+    /// transcript) was last written, at most `lookupCap` later. Never the newest
+    /// file in the folder: notes rebuilt days later would stretch it over other
+    /// events. nil when the folder name is not the recorder's timestamp.
+    static func recordingWindow(folderName: String, audioEnd: Date?, rawEnd: Date?) -> ClosedRange<Date>? {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd HH.mm.ss"
+        guard let start = formatter.date(from: folderName) else { return nil }
+        let end = min(audioEnd ?? rawEnd ?? start, start.addingTimeInterval(lookupCap))
+        return start...max(start, end)
+    }
+
     static func previous(before date: Date, seriesKey: String?, people: Set<String>,
                          among: [PastMeetingRef], excluding id: UUID? = nil) -> PastMeetingRef? {
         let earlier = among.filter { $0.date < date && $0.id != id }

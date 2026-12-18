@@ -114,5 +114,20 @@ check(out3.components(separatedBy: "\n").filter { $0.hasPrefix("- ") }.count == 
       rule: "newlines inside an item are collapsed so each item is one line",
       meaning: "A multi-line quote must not break the list", saw: "\(out3)")
 
+// The calendar window an old meeting is looked up in.
+let fmt = DateFormatter(); fmt.dateFormat = "yyyy-MM-dd HH.mm.ss"
+let startAt = fmt.date(from: "2026-12-01 10.00.00")!
+let w1 = SinceLastTime.recordingWindow(folderName: "2026-12-01 10.00.00", audioEnd: startAt.addingTimeInterval(3_000), rawEnd: startAt.addingTimeInterval(9 * 86_400))
+check(w1 == startAt...startAt.addingTimeInterval(3_000),
+      rule: "the window ends when the audio stopped, whatever was written later",
+      meaning: "notes rewritten days later must not stretch the window over other events", saw: "\(String(describing: w1))")
+let w2 = SinceLastTime.recordingWindow(folderName: "2026-12-01 10.00.00", audioEnd: nil, rawEnd: startAt.addingTimeInterval(5 * 86_400))
+check(w2 == startAt...startAt.addingTimeInterval(4 * 3_600),
+      rule: "the window is at most four hours", meaning: "a raw transcript written days later must not pick a wrong event", saw: "\(String(describing: w2))")
+let w3 = SinceLastTime.recordingWindow(folderName: "2026-12-01 10.00.00", audioEnd: nil, rawEnd: startAt.addingTimeInterval(-60))
+check(w3 == startAt...startAt && SinceLastTime.recordingWindow(folderName: "Imported notes", audioEnd: nil, rawEnd: nil) == nil,
+      rule: "an end before the start is the start; a folder not named by the recorder has no window",
+      meaning: "never an invalid range, never a guess", saw: "\(String(describing: w3))")
+
 return failures
 }

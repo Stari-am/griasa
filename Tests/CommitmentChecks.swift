@@ -159,6 +159,13 @@ do {
           && PromiseReplacement.shouldReplace(requests: 1, unreadable: 0),
           rule: "a rebuild replaces only after a clean, readable extraction",
           meaning: "an unreadable reply looks like 'no promises' and must not wipe the old ones", saw: "")
+    let doneReworded = p("Send Anna Petrova the take-home assignment", entry, done: true)
+    let reworded = PromiseReplacement.plan(existing: [doneReworded], entryID: entry,
+        incoming: [p("Send Anna the take-home assignment", entry), p("Book the flights", entry)])
+    check(reworded.add.map(\.text) == ["Book the flights"],
+          rule: "an incoming promise that rewords a touched one of the same meeting is not added",
+          meaning: "a rebuild's model words the same promise differently; a done promise must not return as a new open one",
+          saw: "\(reworded.add.map(\.text))")
     var openOther = p("Send the deck", other)
     let dupes = PromiseReplacement.withoutOpenDuplicates([p("send the deck.", entry), p("New one", entry)], against: [openOther])
     openOther.done = true

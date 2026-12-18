@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+**A check that Claude Code and Codex calls stay light.** If a CLI update
+rejects one of the flags that keep your MCP servers, plugins and hooks out of
+Griasa's calls, Griasa still retries without them so summaries keep working,
+and now writes that to the system log. Support/cli-canary.sh makes one tiny
+real call per installed CLI with the app's own flags and fails if a flag was
+rejected or the call's input grew past a fixed ceiling.
+
 ## 1.0.29 — 2026-12-16
 
 **Import your notes from Granola.** Import Notes has an Import from Granola…

@@ -171,7 +171,9 @@ final class MeetingPrepWatcher: ObservableObject {
                     end: event.endDate,
                     attendees: (event.attendees ?? [])
                         .filter { !$0.isCurrentUser && $0.participantType == .person }
-                        .map { .init(name: $0.name, email: $0.url.absoluteString) })
+                        .map { .init(name: $0.name, email: $0.url.absoluteString) },
+                    seriesID: (event.recurrenceRules?.isEmpty == false)
+                        ? (event.calendarItemExternalIdentifier ?? event.calendarItemIdentifier) : nil)
             }
     }
 

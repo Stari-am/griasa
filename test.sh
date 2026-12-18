@@ -87,6 +87,7 @@ swiftc -O \
   Sources/Griasa/AssistantWrites.swift \
   Sources/Griasa/IngestHTTP.swift \
   Sources/Griasa/ConversationRetention.swift \
+  Sources/Griasa/MeetingTemplates.swift \
   Tests/StabilizerChecks.swift \
   Tests/CLIFlagsChecks.swift \
   Tests/SilenceChecks.swift \
@@ -128,6 +129,7 @@ swiftc -O \
   Tests/DailyBriefChecks.swift \
   Tests/PhoneCaptureChecks.swift \
   Tests/SearchIndexChecks.swift \
+  Tests/TemplateChecks.swift \
   Tests/main.swift \
   -o "$BIN"
 

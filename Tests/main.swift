@@ -10,7 +10,8 @@ let group2: Int = runFirstRunChecks() + runLocalModelChecks() + runRoutingChecks
 let group3: Int = runLlamaStreamChecks() + runLlamaServerChecks() + runResumeChecks() + runGrammarChecks() + runLongMeetingChecks() + runMCPEndpointChecks() + runMCPBundleChecks() + runBenchmarkChecks()
 let group4: Int = runConversationChecks() + runWordSearchChecks() + runHybridSearchChecks() + runSearchIndexChecks() + runDecisionChecks() + runDailyBriefChecks() + runPhoneCaptureChecks() + runWhatsNewChecks() + runUpdateChecks() + runMeetingPeopleChecks() + runMicChoiceChecks() + runGranolaChecks() + runGranolaClientChecks()
 let group5: Int = runCLIFlagsChecks()
-let failed = group0 + group1 + group2 + group3 + group4 + group5
+let group6: Int = runTemplateChecks()
+let failed = group0 + group1 + group2 + group3 + group4 + group5 + group6
 if failed == 0 {
     print("checks: all passed")
 } else {

@@ -88,5 +88,52 @@ if let data = try? JSONEncoder().encode(set), let back = try? JSONDecoder().deco
     check(false, rule: "the shipped set survives JSON round-trip", meaning: "templates are stored as JSON", saw: "encode or decode failed")
 }
 
+let interview = set.first { $0.name == "Interview" }
+check(interview?.blocks.contains { $0.instruction.contains("apart from the candidate's own words") } == true,
+      rule: "Interview keeps the debrief apart from the candidate's own words",
+      meaning: "interviewers' talk after the candidate left must never read as the candidate's",
+      saw: "\(String(describing: interview?.blocks.map { $0.instruction }))")
+
+// Auto-pick.
+func pickName(_ title: String?, series: String? = nil, others: Int? = nil, memory: [String: UUID] = [:],
+              templates: [MeetingTemplate] = set) -> (String, TemplatePick.Reason) {
+    let r = TemplatePick.pick(eventTitle: title, seriesKey: series, others: others, seriesMemory: memory, templates: templates)
+    return (r.template.name, r.reason)
+}
+func id(_ name: String) -> UUID { set.first { $0.name == name }!.id }
+func expect(_ got: (String, TemplatePick.Reason), _ name: String, _ reason: TemplatePick.Reason, _ rule: String) {
+    check(got.0 == name && got.1 == reason, rule: rule, meaning: "the post-call screen pre-selects what the spec's order says",
+          saw: "\(got)")
+}
+
+expect(pickName("Weekly sync", series: "s1", others: 8, memory: ["s1": id("Retrospective")]), "Retrospective", .series,
+       "a remembered series template wins over a matching title")
+expect(pickName("Weekly sync", series: "s1", others: 8, memory: ["s1": UUID()]), "Team status sync", .title("Weekly sync"),
+       "a remembered id that no longer exists falls through to the title rule")
+expect(pickName("Weekly sync", series: "other", others: 8, memory: ["s1": id("Retrospective")]), "Team status sync", .title("Weekly sync"),
+       "memory for another series is ignored")
+expect(pickName("Weekly sync", others: 8), "Team status sync", .title("Weekly sync"), "Weekly sync with 8 others is Team status sync")
+check(pickName("Weekly sync", others: 2).0 != "Team status sync", rule: "Weekly sync with 2 others is not Team status sync (minOthers 3)",
+      meaning: "the participant range is respected", saw: "\(pickName("Weekly sync", others: 2))")
+expect(pickName("Weekly sync", others: nil), "Team status sync", .title("Weekly sync"), "unknown participant count never excludes a title match")
+expect(pickName("1:1 Aik / Ilya"), "1-1", .title("1:1 Aik / Ilya"), "1:1 in the title picks 1-1")
+expect(pickName("Собеседование: ML lead"), "Interview", .title("Собеседование: ML lead"), "a Russian title word matches")
+expect(pickName("INTERVIEW with Anna"), "Interview", .title("INTERVIEW with Anna"), "title words match case-insensitively")
+expect(pickName("Customer interview: onboarding"), "Customer / user interview", .title("Customer interview: onboarding"),
+       "the longest matched word wins (Customer interview over interview)")
+check(pickName("async review").0 != "Team status sync", rule: "sync does not match inside async",
+      meaning: "a word needs a boundary on its left", saw: "\(pickName("async review"))")
+expect(pickName("Еженедельный синк"), "Team status sync", .title("Еженедельный синк"), "a stem matches the longer word (еженедел in еженедельный)")
+expect(pickName("Team-sync"), "Team status sync", .title("Team-sync"), "punctuation counts as a left boundary")
+expect(pickName(nil, others: 1), "1-1", .oneToOne, "no title and one other person is a 1-1")
+expect(pickName("Lunch", others: 1), "1-1", .oneToOne, "an unmatched title with one other person is a 1-1")
+expect(pickName(nil, others: nil), "General", .fallback, "no title and unknown count is General")
+expect(pickName("Lunch", others: 4), "General", .fallback, "nothing matches is General")
+// tie: both match with equal length, earlier template wins
+let a = MeetingTemplate(id: UUID(), name: "A", emoji: "", titleWords: ["plan"], minOthers: nil, maxOthers: nil, sinceLastTime: false, blocks: [], shipped: false, edited: false)
+var b = a; b.id = UUID(); b.name = "B"
+expect(pickName("plan", templates: [MeetingTemplate.general, a, b]), "A", .title("plan"), "equal-length matches go to templates order")
+expect(pickName("plan", templates: [MeetingTemplate.general, b, a]), "B", .title("plan"), "equal-length matches go to templates order (reversed)")
+
 return failures
 }

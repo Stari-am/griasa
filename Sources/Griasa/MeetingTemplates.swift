@@ -39,6 +39,7 @@ struct MeetingTemplate: Identifiable, Codable, Equatable {
         var lines = [Self.summaryLine]
         if withSinceLastTime { lines.append(Self.sinceLastTimeLine) }
         for block in blocks {
+            // General must print today's exact prompt line, so its unedited Key points block maps to the legacy wording.
             if block.heading == "Key points", block.instruction == Self.generalKeyPointsInstruction {
                 lines.append(Self.legacyKeyPointsLine)
             } else {
@@ -152,4 +153,53 @@ struct MeetingTemplate: Identifiable, Codable, Equatable {
             block("Follow-ups", "Follow-ups promised, with owner and date."),
         ]),
     ]
+}
+
+/// Chooses the template pre-selected for a meeting: series memory, title words,
+/// one other person, then General.
+enum TemplatePick {
+    enum Reason: Equatable { case series, title(String), oneToOne, fallback }
+
+    static let oneOnOneID = UUID(uuidString: "2FA425D6-5617-44C2-89E7-64242D91770A")!
+
+    static func pick(eventTitle: String?, seriesKey: String?, others: Int?,
+                     seriesMemory: [String: UUID], templates: [MeetingTemplate])
+        -> (template: MeetingTemplate, reason: Reason) {
+        if let key = seriesKey, let id = seriesMemory[key], let t = templates.first(where: { $0.id == id }) {
+            return (t, .series)
+        }
+        if let title = eventTitle {
+            var best: (template: MeetingTemplate, length: Int)?
+            for t in templates where allows(t, others: others) {
+                let longest = t.titleWords.filter { matches($0, in: title) }.map { $0.count }.max() ?? 0
+                if longest > (best?.length ?? 0) { best = (t, longest) }
+            }
+            if let best { return (best.template, .title(title)) }
+        }
+        if others == 1, let t = templates.first(where: { $0.id == oneOnOneID }) {
+            return (t, .oneToOne)
+        }
+        let general = templates.first { $0.id == MeetingTemplate.generalID } ?? MeetingTemplate.general
+        return (general, .fallback)
+    }
+
+    private static func allows(_ t: MeetingTemplate, others: Int?) -> Bool {
+        guard let n = others else { return true }
+        if let lo = t.minOthers, n < lo { return false }
+        if let hi = t.maxOthers, n > hi { return false }
+        return true
+    }
+
+    /// Case-insensitive; the character before a match must not be a letter or digit.
+    private static func matches(_ word: String, in title: String) -> Bool {
+        guard !word.isEmpty else { return false }
+        var from = title.startIndex
+        while let r = title.range(of: word, options: .caseInsensitive, range: from..<title.endIndex) {
+            if r.lowerBound == title.startIndex { return true }
+            let before = title[title.index(before: r.lowerBound)]
+            if !(before.isLetter || before.isNumber) { return true }
+            from = title.index(after: r.lowerBound)
+        }
+        return false
+    }
 }

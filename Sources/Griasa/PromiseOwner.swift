@@ -138,7 +138,7 @@ enum PromiseOwner {
     /// "**Alex**") is dropped.
     static func normalizeOwner(_ raw: String?) -> String {
         var name = (raw ?? "").replacingOccurrences(of: "**", with: "")
-        name = name.replacingOccurrences(of: #"^\s*\[\d{1,2}(:\d{2}){1,2}\]\s*"#, with: "", options: .regularExpression)
+        name = name.replacingOccurrences(of: #"^\s*\[\d{1,3}(:\d{2}){1,2}\]\s*"#, with: "", options: .regularExpression)
         name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         if let paren = name.firstIndex(where: { $0 == "(" || $0 == "（" }) {
             name = String(name[..<paren]).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -218,8 +218,9 @@ enum PromiseOwner {
                 out.append(Paragraph(speaker: .you, text: line, seconds: nil))
             } else if let range = line.range(of: #"^(\[\d{1,3}:\d{2}(:\d{2})?\]\s*)?\*\*[^*\n]{1,40}:\*\*"#, options: .regularExpression) {
                 let head = String(line[range])
-                let label = head.replacingOccurrences(of: #"^\[[^\]]*\]\s*"#, with: "", options: .regularExpression)
-                    .trimmingCharacters(in: CharacterSet(charactersIn: "*: "))
+                let label = head.replacingOccurrences(of: "*", with: "")
+                    .replacingOccurrences(of: #"^\s*\[[^\]]*\]\s*"#, with: "", options: .regularExpression)
+                    .trimmingCharacters(in: CharacterSet(charactersIn: ": "))
                 let body = String(line[range.upperBound...])
                 let speaker: Speaker
                 switch label.lowercased() {

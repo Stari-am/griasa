@@ -13,7 +13,7 @@ enum RawLine: Equatable {
     case other(String)
 
     static func parse(_ line: String) -> RawLine {
-        guard let seconds = timestamp(of: line), let close = line.firstIndex(of: "]") else { return .other(line) }
+        guard line.hasPrefix("["), let seconds = timestamp(of: line), let close = line.firstIndex(of: "]") else { return .other(line) }
         let rest = line[line.index(after: close)...].drop { $0 == " " }
         if rest.hasPrefix("📝 NOTE:") {
             let text = rest.dropFirst("📝 NOTE:".count).trimmingCharacters(in: .whitespaces)
@@ -26,8 +26,10 @@ enum RawLine: Equatable {
         return .other(line)
     }
 
-    /// The leading `[mm:ss]` (or `[h:mm:ss]`) of a line, in seconds.
+    /// The leading `[mm:ss]` (or `[h:mm:ss]`) of a line, in seconds. Finished
+    /// notes put it inside the bold label (`**[mm:ss] Name:**`), which counts too.
     static func timestamp(of line: String) -> Int? {
+        let line = line.hasPrefix("**") ? String(line.dropFirst(2)) : line
         guard line.hasPrefix("["), let close = line.firstIndex(of: "]"),
               line.distance(from: line.startIndex, to: close) <= 10 else { return nil }
         let parts = line[line.index(after: line.startIndex)..<close].split(separator: ":", omittingEmptySubsequences: false)

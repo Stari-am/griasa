@@ -59,13 +59,15 @@ enum TranscriptAssembler {
         return paragraphs.joined(separator: "\n\n")
     }
 
+    /// The heading is a line of its own; the words "## Transcript" inside a
+    /// sentence are not it.
+    static let transcriptHeadingPattern = #"(?m)^## Transcript[ \t]*$"#
+
     /// The part of finished notes that is the transcript — everything after the
     /// `## Transcript` heading — or the whole text when there is no such heading
     /// (notes imported from another tool).
     static func transcriptSection(of markdown: String) -> String {
-        // The heading is a line of its own; the words "## Transcript" inside a
-        // sentence are not it.
-        guard let range = markdown.range(of: #"(?m)^## Transcript[ \t]*$"#, options: .regularExpression)
+        guard let range = markdown.range(of: transcriptHeadingPattern, options: .regularExpression)
         else { return markdown }
         let body = markdown[range.upperBound...]
         return body.trimmingCharacters(in: .whitespacesAndNewlines)
